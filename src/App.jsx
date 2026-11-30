@@ -18,6 +18,7 @@ import { CourseOfCareerPage } from './components/coc/CourseOfCareerPage';
 import { HackathonsPage } from './components/hackathons/HackathonsPage';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { OrbitAssistant } from './components/orbit/OrbitAssistant';
 
 // Lazy load large modals for instant page loading
 const RequirementFormModal = React.lazy(() =>
@@ -373,6 +374,19 @@ export default function App() {
         onOpenConsultation={() => setIsConsultationModalOpen(true)}
         onOpenRequirement={handleOpenRequirement}
         onOpenAdmin={() => setIsAdminPortalOpen(true)}
+      />
+
+      {/* Orbit — floating site assistant (text + voice), hidden inside internal portals */}
+      <OrbitAssistant
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        openModal={
+          isConsultationModalOpen ? 'consultation'
+            : isRequirementModalOpen ? 'requirement'
+            : isWorkshopModalOpen ? 'workshop'
+            : null
+        }
+        hidden={showSplash || isAdminPortalOpen || isStaffPortalOpen}
       />
 
       {/* Native Mobile App Bottom Navigation Bar (Active on Mobile Screens & PWA) */}
