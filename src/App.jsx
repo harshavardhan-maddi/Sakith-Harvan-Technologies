@@ -16,6 +16,7 @@ import { StaffPortalModal } from './components/StaffPortalModal';
 import { IntroSplash } from './components/IntroSplash';
 import { PWAInstallCard } from './components/PWAInstallCard';
 import { Footer } from './components/Footer';
+import { OrbitAssistant } from './components/orbit/OrbitAssistant';
 import { Sparkles, Calendar, X, CheckCircle2, PhoneCall, Layers, BookOpen, ArrowRight, ShieldCheck, Users } from 'lucide-react';
 
 export default function App() {
@@ -375,6 +376,17 @@ export default function App() {
           </button>
         </div>
       )}
+
+      {/* Orbit — floating site assistant (text + voice), hidden inside internal portals */}
+      <OrbitAssistant
+        openModal={
+          isConsultationModalOpen ? 'consultation'
+            : isRequirementModalOpen ? 'requirement'
+            : isWorkshopModalOpen ? 'workshop'
+            : null
+        }
+        hidden={showSplash || isAdminPortalOpen || isStaffPortalOpen}
+      />
 
       {/* Site Footer */}
       <Footer
