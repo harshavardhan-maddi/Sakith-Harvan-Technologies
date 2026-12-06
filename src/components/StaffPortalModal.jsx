@@ -21,6 +21,7 @@ import {
 import { useTask } from '../lib/taskStore';
 import { checkInternAccess, getStoredUsers, DEFAULT_PERMISSIONS } from '../lib/enterprisePortalStore';
 import { EmployeeWorkspace } from './enterprise/EmployeeWorkspace';
+import { confirmAction, notify } from '../lib/uiDialogs';
 
 export const StaffPortalModal = ({ isOpen, onClose, initialRole = 'employee', initialUser = null, onOpenAdmin }) => {
   const { tasks, addTask, updateTask, removeTask, setAllTasks } = useTask();
@@ -419,7 +420,7 @@ export const StaffPortalModal = ({ isOpen, onClose, initialRole = 'employee', in
     if (e) e.preventDefault();
     const cleanName = (editNameInput || '').trim();
     if (!cleanName) {
-      alert('Please enter a valid name.');
+      notify('Please enter a valid name.');
       return;
     }
 
@@ -502,7 +503,7 @@ export const StaffPortalModal = ({ isOpen, onClose, initialRole = 'employee', in
   const handleSubmitAssessmentQuiz = (e) => {
     e.preventDefault();
     if (!quizForm.q1 || !quizForm.q2) {
-      alert('Please answer the quiz questions before submitting.');
+      notify('Please answer the quiz questions before submitting.');
       return;
     }
 
@@ -531,7 +532,7 @@ export const StaffPortalModal = ({ isOpen, onClose, initialRole = 'employee', in
   const handleSaveDeliverableSubmission = (e) => {
     e.preventDefault();
     if (!newSubmissionForm.title || !newSubmissionForm.deliverableUrl) {
-      alert('Please provide a title and deliverable link.');
+      notify('Please provide a title and deliverable link.');
       return;
     }
 
@@ -581,7 +582,7 @@ export const StaffPortalModal = ({ isOpen, onClose, initialRole = 'employee', in
   const handleSaveMember = (e) => {
     e.preventDefault();
     if (!memberFormData.id || !memberFormData.name || !memberFormData.role) {
-      alert('Please fill out Member ID, Name, and Role.');
+      notify('Please fill out Member ID, Name, and Role.');
       return;
     }
 
@@ -610,8 +611,8 @@ export const StaffPortalModal = ({ isOpen, onClose, initialRole = 'employee', in
     setTimeout(() => setUpdateSuccessMsg(''), 4000);
   };
 
-  const handleDeleteMember = (id) => {
-    if (window.confirm(`Are you sure you want to remove team member ${id}?`)) {
+  const handleDeleteMember = async (id) => {
+    if (await confirmAction(`Are you sure you want to remove team member ${id}?`, { confirmLabel: 'Delete', danger: true })) {
       const deletedIds = JSON.parse(localStorage.getItem('sh_deleted_members') || '[]');
       if (!deletedIds.includes(id)) {
         deletedIds.push(id);
@@ -644,7 +645,7 @@ export const StaffPortalModal = ({ isOpen, onClose, initialRole = 'employee', in
   const handleSaveAssignedTask = (e) => {
     e.preventDefault();
     if (!taskFormData.memberId || !taskFormData.title) {
-      alert('Please select a team member and enter a task title.');
+      notify('Please select a team member and enter a task title.');
       return;
     }
 
@@ -681,8 +682,8 @@ export const StaffPortalModal = ({ isOpen, onClose, initialRole = 'employee', in
     setTimeout(() => setUpdateSuccessMsg(''), 4000);
   };
 
-  const handleDeleteTask = (id) => {
-    if (window.confirm('Delete this assigned task record?')) {
+  const handleDeleteTask = async (id) => {
+    if (await confirmAction('Delete this assigned task record?', { confirmLabel: 'Delete', danger: true })) {
       const updated = tasks.filter(t => t.id !== id);
       removeTask(id);
       window.dispatchEvent(new Event('sh_tasks_updated'));
@@ -2505,8 +2506,8 @@ export const StaffPortalModal = ({ isOpen, onClose, initialRole = 'employee', in
       {/* MODAL: EDIT NAME POPUP                                             */}
       {/* =================================================================== */}
       {isEditingName && (
-        <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="glass-card max-w-md w-full p-6 rounded-3xl border border-cyan-500/50 space-y-4 shadow-2xl">
+        <div className="sheet-overlay z-[130]">
+          <div className="sheet-panel glass-card p-6 border border-cyan-500/50 space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <h4 className="text-base font-bold text-white flex items-center gap-2">
                 <Edit3 className="w-4 h-4 text-cyan-400" />
@@ -2551,8 +2552,8 @@ export const StaffPortalModal = ({ isOpen, onClose, initialRole = 'employee', in
       {/* MODAL: TAKE ASSESSMENT / BENCHMARK QUIZ                            */}
       {/* =================================================================== */}
       {isTakingQuiz && (
-        <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="glass-card max-w-lg w-full p-6 sm:p-8 rounded-3xl border border-amber-500/50 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div className="sheet-overlay z-[130]">
+          <div className="sheet-panel glass-card p-6 sm:p-8 border border-amber-500/50 space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2">
                 <GraduationCap className="w-5 h-5 text-amber-400" />
@@ -2616,8 +2617,8 @@ export const StaffPortalModal = ({ isOpen, onClose, initialRole = 'employee', in
       {/* MODAL: SUBMIT DELIVERABLE                                          */}
       {/* =================================================================== */}
       {isSubmittingWork && (
-        <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="glass-card max-w-md w-full p-6 rounded-3xl border border-cyan-500/50 space-y-4 shadow-2xl">
+        <div className="sheet-overlay z-[130]">
+          <div className="sheet-panel glass-card p-6 border border-cyan-500/50 space-y-4">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2">
                 <Layers className="w-5 h-5 text-cyan-400" />
@@ -2706,8 +2707,8 @@ export const StaffPortalModal = ({ isOpen, onClose, initialRole = 'employee', in
       {/* MODAL: ADD EMPLOYEE / INTERN (FOUNDER & CEO PRIVILEGE)             */}
       {/* =================================================================== */}
       {isAddingMember && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="glass-card max-w-md w-full p-6 sm:p-8 rounded-3xl border border-blue-500/50 space-y-5 shadow-2xl">
+        <div className="sheet-overlay z-[120]">
+          <div className="sheet-panel glass-card p-6 sm:p-8 border border-blue-500/50 space-y-5">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2">
                 {memberFormData.type === 'Intern' ? (
@@ -2861,8 +2862,8 @@ export const StaffPortalModal = ({ isOpen, onClose, initialRole = 'employee', in
       {/* MODAL: ASSIGN WORK / TASK (FOUNDER & CEO PRIVILEGE)                */}
       {/* =================================================================== */}
       {isAssigningTask && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="glass-card max-w-xl w-full p-6 sm:p-8 rounded-3xl border border-cyan-500/50 space-y-5 max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div className="sheet-overlay z-[120]">
+          <div className="sheet-panel glass-card p-6 sm:p-8 border border-cyan-500/50 space-y-5">
             <div className="flex items-center justify-between border-b border-white/10 pb-3">
               <div className="flex items-center gap-2">
                 <Plus className="w-5 h-5 text-cyan-400" />

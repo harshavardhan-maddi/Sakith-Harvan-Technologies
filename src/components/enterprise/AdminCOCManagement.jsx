@@ -281,8 +281,8 @@ export const AdminCOCManagement = () => {
       {/* MODAL: EDIT COURSE PRICING & TRIAL SETTINGS              */}
       {/* ======================================================== */}
       {editingCourse && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-200 relative space-y-6">
+        <div className="sheet-overlay z-50">
+          <div className="sheet-panel bg-white p-6 sm:p-8 border border-slate-200 relative space-y-6">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
                 <span className="text-[10px] font-bold text-blue-600 uppercase tracking-wider">Admin Pricing Controller</span>

@@ -24,12 +24,12 @@ export const InternshipSuccessModal = ({ application, onClose, onTrack }) => {
 
   return (
     <div 
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200"
+      className="sheet-overlay z-50"
       role="dialog"
       aria-modal="true"
     >
       {/* Modal Container */}
-      <div className="relative max-w-lg w-full rounded-3xl overflow-hidden bg-slate-950 border border-cyan-500/40 shadow-2xl shadow-cyan-950/60 p-6 sm:p-8 text-center text-white">
+      <div className="sheet-panel relative bg-slate-950 border border-cyan-500/40 p-6 sm:p-8 text-center text-white">
         
         {/* ======================================================== */}
         {/* BACKGROUND: 40% OPACITY LOTTIE ANIMATION                 */}

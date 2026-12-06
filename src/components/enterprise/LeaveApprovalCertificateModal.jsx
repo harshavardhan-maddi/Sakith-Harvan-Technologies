@@ -160,8 +160,8 @@ export const LeaveApprovalCertificateModal = ({ isOpen, onClose, leave, currentU
   };
 
   return (
-    <div className="fixed inset-0 z-[200] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
-      <div className="bg-white max-w-2xl w-full rounded-3xl border border-slate-200 shadow-2xl overflow-hidden my-auto">
+    <div className="sheet-overlay z-[200]">
+      <div className="sheet-panel bg-white border border-slate-200">
         {/* Top Action Bar */}
         <div className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-2">

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  X, User, Mail, Phone, School, Layers, Hash, Lock, ShieldCheck, ArrowRight, ArrowLeft,
+  X, Lock, ShieldCheck, ArrowRight, ArrowLeft,
   CheckCircle2, Copy, Check, AlertCircle, Clock, IndianRupee, Loader2, CreditCard, RefreshCw
 } from 'lucide-react';
 import {
@@ -19,12 +19,12 @@ import {
 const EMPTY_FORM = { name: '', email: '', mobile: '', college: '', section: '', rollNumber: '' };
 
 const FIELDS = [
-  { key: 'name', label: 'Full Name', icon: User, type: 'text', placeholder: 'As per college records' },
-  { key: 'email', label: 'Mail ID', icon: Mail, type: 'email', placeholder: 'you@example.com' },
-  { key: 'mobile', label: 'Mobile Number', icon: Phone, type: 'tel', placeholder: '10-digit mobile number' },
-  { key: 'college', label: 'College Name', icon: School, type: 'text', placeholder: 'Your college / university' },
-  { key: 'section', label: 'Section', icon: Layers, type: 'text', placeholder: 'e.g. CSE-A' },
-  { key: 'rollNumber', label: 'Roll Number', icon: Hash, type: 'text', placeholder: 'e.g. 21A91A0501' }
+  { key: 'name', label: 'Full Name', type: 'text' },
+  { key: 'email', label: 'Mail ID', type: 'email' },
+  { key: 'mobile', label: 'Mobile Number', type: 'tel' },
+  { key: 'college', label: 'College Name', type: 'text' },
+  { key: 'section', label: 'Section', type: 'text' },
+  { key: 'rollNumber', label: 'Roll Number', type: 'text' }
 ];
 
 const STEPS = ['Details', 'Confirm & Lock', 'Payment', 'Done'];
@@ -203,8 +203,8 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
 
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="glass-card max-w-xl w-full p-6 sm:p-8 rounded-3xl border border-blue-200 relative space-y-6 max-h-[92vh] overflow-y-auto shadow-2xl bg-white">
+    <div className="sheet-overlay z-50">
+      <div className="sheet-panel glass-card p-6 sm:p-8 border border-blue-200 relative space-y-6 bg-white">
         {/* Header */}
         <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
           <div>
@@ -254,20 +254,18 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
         {step === 1 && (
           <form onSubmit={handleDetailsNext} className="space-y-4" noValidate>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {FIELDS.map(({ key, label, icon: Icon, type, placeholder }) => (
+              {FIELDS.map(({ key, label, type }) => (
                 <div key={key} className={key === 'name' || key === 'college' ? 'sm:col-span-2' : ''}>
                   <label htmlFor={`ws-${key}`} className="block text-xs font-semibold text-slate-700 mb-1">
                     {label} *
                   </label>
-                  <div className="relative">
-                    <Icon className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
+                  <div>
                     <input
                       id={`ws-${key}`}
                       type={type}
                       value={form[key]}
                       onChange={(e) => handleChange(key, e.target.value)}
-                      className={`form-input pl-10 text-xs ${errors[key] ? 'border-red-400' : ''}`}
-                      placeholder={placeholder}
+                      className={`form-input text-xs ${errors[key] ? 'border-red-400' : ''}`}
                       inputMode={key === 'mobile' ? 'numeric' : undefined}
                       maxLength={key === 'mobile' ? 14 : 120}
                     />

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  BookOpen, Plus, Edit3, Trash2, X, Save, CheckCircle2, XCircle, Download, Search, RefreshCw,
+  BookOpen, Plus, Edit3, Trash2, X, Save, CheckCircle2, XCircle, Download, RefreshCw,
   Lock, Users, IndianRupee, Wallet, Clock, AlertCircle, Loader2
 } from 'lucide-react';
 import {
@@ -21,6 +21,7 @@ import {
   countSeatsTaken,
   formatINR
 } from '../../lib/workshopSessionStore';
+import { confirmAction, promptAction } from '../../lib/uiDialogs';
 
 const EMPTY_SESSION = { id: '', name: '', description: '', duration: '', cost: '', sessionDate: '', mode: 'Offline', venue: '', seats: '', status: 'Open' };
 
@@ -49,6 +50,7 @@ export const AdminWorkshopSessionsManagement = () => {
 
   // Registrations filters
   const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState([]);
   const [sessionFilter, setSessionFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [viewing, setViewing] = useState(null);
@@ -108,7 +110,7 @@ export const AdminWorkshopSessionsManagement = () => {
   const handleDeleteSession = async (s) => {
     const regs = countSeatsTaken(s.id, registrations);
     const warn = regs > 0 ? `\n\n${regs} student registration(s) exist for this session and will remain in the Registrations list.` : '';
-    if (!window.confirm(`Delete workshop session "${s.name}"?${warn}`)) return;
+    if (!await confirmAction(`Delete workshop session "${s.name}"?${warn}`, { title: 'Delete session', confirmLabel: 'Delete', danger: true })) return;
     await deleteSession(s.id);
     flash('Session deleted.');
   };
@@ -127,14 +129,14 @@ export const AdminWorkshopSessionsManagement = () => {
   });
 
   const handleVerify = async (r) => {
-    if (!window.confirm(`Mark payment of ${formatINR(r.amount)} by ${r.name} as received?`)) return;
+    if (!await confirmAction(`Mark payment of ${formatINR(r.amount)} by ${r.name} as received?`)) return;
     const u = await verifyPayment(r.id);
     if (viewing?.id === r.id) setViewing(u);
     flash(`Payment verified for ${r.name}.`);
   };
 
   const handleReject = async (r) => {
-    const note = window.prompt('Reason (shown to the student):', 'Payment could not be verified. Please pay again.');
+    const note = await promptAction('Reason (shown to the student):', 'Payment could not be verified. Please pay again.');
     if (note === null) return;
     const u = await rejectPayment(r.id, note.trim());
     if (viewing?.id === r.id) setViewing(u);
@@ -142,10 +144,29 @@ export const AdminWorkshopSessionsManagement = () => {
   };
 
   const handleDeleteRegistration = async (r) => {
-    if (!window.confirm(`Permanently delete registration ${r.id} (${r.name})? This frees their seat.`)) return;
+    const paidNote = r.status === REGISTRATION_STATUS.PAID ? '\n\nThis student has already paid. Deleting does not refund the payment.' : '';
+    if (!await confirmAction(`Permanently delete registration ${r.id} (${r.name})? This frees their seat.${paidNote}`, { title: 'Delete registration', confirmLabel: 'Delete', danger: true })) return;
     await deleteRegistration(r.id);
-    setViewing(null);
+    setSelected((prev) => prev.filter((id) => id !== r.id));
+    if (viewing?.id === r.id) setViewing(null);
     flash('Registration deleted.');
+  };
+
+  const visibleSelected = selected.filter((id) => filtered.some((r) => r.id === id));
+  const allSelected = filtered.length > 0 && visibleSelected.length === filtered.length;
+  const toggleSelect = (id) => setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleSelectAll = () => setSelected(allSelected ? [] : filtered.map((r) => r.id));
+
+  const handleBulkDelete = async () => {
+    const targets = filtered.filter((r) => visibleSelected.includes(r.id));
+    if (targets.length === 0) return;
+    const paid = targets.filter((r) => r.status === REGISTRATION_STATUS.PAID).length;
+    const paidNote = paid ? `\n\n${paid} of them have already paid. Deleting does not refund payments.` : '';
+    if (!await confirmAction(`Permanently delete ${targets.length} registration(s)? This frees their seats.${paidNote}`, { title: 'Delete registrations', confirmLabel: `Delete ${targets.length}`, danger: true })) return;
+    for (const r of targets) await deleteRegistration(r.id);
+    setSelected([]);
+    if (targets.some((r) => r.id === viewing?.id)) setViewing(null);
+    flash(`${targets.length} registration(s) deleted.`);
   };
 
   /* ---------------- Razorpay ---------------- */
@@ -301,9 +322,8 @@ export const AdminWorkshopSessionsManagement = () => {
       {subTab === 'registrations' && (
         <div className="space-y-4">
           <div className="flex flex-col lg:flex-row gap-3">
-            <div className="relative flex-1">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, roll no, mobile, email, payment ref, ID…" className="form-input pl-9 text-xs py-2" />
+            <div className="flex-1">
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search registrations" aria-label="Search registrations" className="form-input text-xs py-2" />
             </div>
             <select value={sessionFilter} onChange={(e) => setSessionFilter(e.target.value)} className="form-select text-xs py-2 lg:w-56">
               <option value="All">All sessions</option>
@@ -313,6 +333,12 @@ export const AdminWorkshopSessionsManagement = () => {
               <option value="All">All statuses</option>
               {Object.values(REGISTRATION_STATUS).map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
+            {visibleSelected.length > 0 && (
+              <button onClick={handleBulkDelete} className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5">
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete selected ({visibleSelected.length})
+              </button>
+            )}
             <button onClick={() => exportRegistrationsToCSV(filtered)} disabled={filtered.length === 0} className="btn-secondary text-xs py-2 px-4 cursor-pointer disabled:opacity-50 whitespace-nowrap">
               <Download className="w-3.5 h-3.5" />
               <span>Export CSV</span>
@@ -326,6 +352,9 @@ export const AdminWorkshopSessionsManagement = () => {
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 text-slate-500 text-left">
                   <tr>
+                    <th className="py-3 pl-4 w-8">
+                      <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} aria-label="Select all registrations" className="cursor-pointer" />
+                    </th>
                     <th className="py-3 px-4">Student</th>
                     <th className="py-3 px-4">College / Section / Roll</th>
                     <th className="py-3 px-4">Session</th>
@@ -337,7 +366,10 @@ export const AdminWorkshopSessionsManagement = () => {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filtered.map((r) => (
-                    <tr key={r.id} className="hover:bg-slate-50/60 align-top">
+                    <tr key={r.id} className={`hover:bg-slate-50/60 align-top ${selected.includes(r.id) ? 'bg-red-50/40' : ''}`}>
+                      <td className="py-3 pl-4">
+                        <input type="checkbox" checked={selected.includes(r.id)} onChange={() => toggleSelect(r.id)} aria-label={`Select ${r.name}`} className="cursor-pointer mt-0.5" />
+                      </td>
                       <td className="py-3 px-4">
                         <button onClick={() => setViewing(r)} className="font-semibold text-slate-900 hover:text-blue-600 text-left cursor-pointer">{r.name}</button>
                         <div className="text-slate-500">{r.mobile}</div>
@@ -369,6 +401,9 @@ export const AdminWorkshopSessionsManagement = () => {
                           {r.status === REGISTRATION_STATUS.PAID && Number(r.amount) > 0 && (
                             <button onClick={() => handleReject(r)} className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-red-600 text-[11px] font-semibold cursor-pointer">Revoke</button>
                           )}
+                          <button onClick={() => handleDeleteRegistration(r)} title="Delete registration" aria-label={`Delete registration of ${r.name}`} className="p-1.5 rounded-lg bg-white border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -411,8 +446,8 @@ export const AdminWorkshopSessionsManagement = () => {
 
       {/* ============ SESSION EDITOR MODAL ============ */}
       {editing && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-          <form onSubmit={handleSaveSession} className="bg-white max-w-lg w-full p-6 rounded-2xl border border-slate-200 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="sheet-overlay z-[60]">
+          <form onSubmit={handleSaveSession} className="sheet-panel bg-white p-6 border border-slate-200 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-slate-900">{editing.id ? 'Edit Workshop Session' : 'New Workshop Session'}</h3>
               <button type="button" onClick={() => setEditing(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Close"><X className="w-5 h-5" /></button>
@@ -420,16 +455,16 @@ export const AdminWorkshopSessionsManagement = () => {
             {formError && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg p-2">{formError}</p>}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Session Name *</label>
-              <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} className="form-input text-xs" placeholder="e.g. Full Stack Web Development Bootcamp" />
+              <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} className="form-input text-xs" />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Duration *</label>
-                <input value={editing.duration} onChange={(e) => setEditing({ ...editing, duration: e.target.value })} className="form-input text-xs" placeholder="e.g. 2 Days / 6 Hours" />
+                <input value={editing.duration} onChange={(e) => setEditing({ ...editing, duration: e.target.value })} className="form-input text-xs" />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Cost to Pay (₹) *</label>
-                <input type="number" min="0" step="1" value={editing.cost} onChange={(e) => setEditing({ ...editing, cost: e.target.value })} className="form-input text-xs font-mono" placeholder="e.g. 499" />
+                <input type="number" min="0" step="1" value={editing.cost} onChange={(e) => setEditing({ ...editing, cost: e.target.value })} className="form-input text-xs font-mono" />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Session Date</label>
@@ -457,7 +492,7 @@ export const AdminWorkshopSessionsManagement = () => {
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Venue / Link</label>
-              <input value={editing.venue} onChange={(e) => setEditing({ ...editing, venue: e.target.value })} className="form-input text-xs" placeholder="e.g. Seminar Hall, Block A" />
+              <input value={editing.venue} onChange={(e) => setEditing({ ...editing, venue: e.target.value })} className="form-input text-xs" />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Description</label>
@@ -481,8 +516,8 @@ export const AdminWorkshopSessionsManagement = () => {
 
       {/* ============ REGISTRATION DETAIL MODAL ============ */}
       {viewing && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-          <div className="bg-white max-w-md w-full p-6 rounded-2xl border border-slate-200 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="sheet-overlay z-[60]">
+          <div className="sheet-panel bg-white p-6 border border-slate-200 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
                 <Lock className="w-4 h-4 text-emerald-600" />

@@ -34,6 +34,7 @@ import {
   getLocalDateString,
   DEFAULT_PERMISSIONS
 } from '../../lib/enterprisePortalStore';
+import { notify } from '../../lib/uiDialogs';
 
 /**
  * 2026 Company Holiday Calendar
@@ -548,7 +549,7 @@ export const EmployeeWorkspace = ({ currentUser }) => {
   const handleSavePostPunchOutStatus = (e) => {
     e.preventDefault();
     if (!postPunchOutForm.tasksDone || !postPunchOutForm.tomorrowGoals) {
-      alert('Please fill in both what you completed today and what are your tomorrow goals.');
+      notify('Please fill in both what you completed today and what are your tomorrow goals.');
       return;
     }
 
@@ -587,7 +588,7 @@ export const EmployeeWorkspace = ({ currentUser }) => {
   const handleApplyLeave = (e) => {
     e.preventDefault();
     if (!leaveForm.purpose) {
-      alert('Please state the purpose of your leave request.');
+      notify('Please state the purpose of your leave request.');
       return;
     }
     const newLeave = {
@@ -869,8 +870,8 @@ export const EmployeeWorkspace = ({ currentUser }) => {
       {/* PUNCH OUT WORK STATUS MODAL ("UPDATE YOUR DAY'S WORK STATUS")          */}
       {/* ===================================================================== */}
       {showPostPunchOutModal && (
-        <div className="fixed inset-0 z-[150] bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-300">
-          <div className="bg-white max-w-lg w-full p-6 sm:p-8 rounded-3xl border border-slate-200 space-y-5 text-left shadow-2xl relative max-h-[90vh] overflow-y-auto">
+        <div className="sheet-overlay z-[150]">
+          <div className="sheet-panel bg-white p-6 sm:p-8 border border-slate-200 space-y-5 text-left relative">
             {/* Header */}
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
@@ -1598,7 +1599,7 @@ export const EmployeeWorkspace = ({ currentUser }) => {
                     </div>
 
                     <button 
-                      onClick={() => alert(`Location: ${weatherData.city}\nConditions: ${weatherData.condition}\nTemperature: ${weatherData.temp}`)}
+                      onClick={() => notify(`Location: ${weatherData.city}\nConditions: ${weatherData.condition}\nTemperature: ${weatherData.temp}`)}
                       className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold text-blue-700 hover:text-blue-900 underline"
                     >
                       <Compass className="w-3 h-3" />

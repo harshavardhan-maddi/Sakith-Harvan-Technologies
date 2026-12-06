@@ -7,6 +7,7 @@ import {
   saveHackathonRegistrationToSupabase,
   deleteHackathonRegistrationFromSupabase
 } from './supabaseClient';
+import { notify } from './uiDialogs';
 
 const STORAGE_KEYS = {
   HACKATHONS: 'sh_hackathons_data',
@@ -550,7 +551,7 @@ export const exportHackathonTeamsToExcel = (hackathonId, hackathonTitle = 'Hacka
   const teams = allRegistrations.filter(r => !hackathonId || r.hackathonId === hackathonId);
 
   if (teams.length === 0) {
-    alert('No registered teams found to export.');
+    notify('No registered teams found to export.');
     return;
   }
 

@@ -17,6 +17,7 @@ import {
   deleteHackathon
 } from '../../lib/hackathonStore';
 import { supabase } from '../../lib/supabaseClient';
+import { confirmAction, notify } from '../../lib/uiDialogs';
 
 export const AdminHackathonsManagement = () => {
   const [hackathons, setHackathons] = useState(() => getStoredHackathons());
@@ -48,7 +49,7 @@ export const AdminHackathonsManagement = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      alert('Please upload a valid image file (PNG, JPG, SVG, WebP).');
+      notify('Please upload a valid image file (PNG, JPG, SVG, WebP).');
       return;
     }
     const reader = new FileReader();
@@ -234,8 +235,8 @@ export const AdminHackathonsManagement = () => {
   };
 
   // 3. Delete Problem Statement
-  const handleDeleteStatement = (psId) => {
-    if (!confirm('Are you sure you want to remove this problem statement?')) return;
+  const handleDeleteStatement = async (psId) => {
+    if (!await confirmAction('Are you sure you want to remove this problem statement?', { confirmLabel: 'Delete', danger: true })) return;
     const updatedHackathons = hackathons.map(h => {
       if (h.id === currentHackathon.id) {
         return {
@@ -251,10 +252,10 @@ export const AdminHackathonsManagement = () => {
   };
 
   // 3b. Delete Hackathon Permanently
-  const handleDeleteHackathon = (hckId) => {
+  const handleDeleteHackathon = async (hckId) => {
     const toDelete = hackathons.find(h => h.id === hckId);
     if (!toDelete) return;
-    if (!confirm(`Are you sure you want to permanently delete the hackathon "${toDelete.title}"? This will also remove its problem statements and squad registrations.`)) {
+    if (!await confirmAction(`Are you sure you want to permanently delete the hackathon "${toDelete.title}"? This will also remove its problem statements and squad registrations.`, { confirmLabel: 'Delete', danger: true })) {
       return;
     }
 
@@ -293,7 +294,7 @@ export const AdminHackathonsManagement = () => {
   const handleAnnounceWinners = (e) => {
     e.preventDefault();
     if (!winner1stTeamId) {
-      alert('Please select at least the 1st Place Winner team.');
+      notify('Please select at least the 1st Place Winner team.');
       return;
     }
 
@@ -1216,8 +1217,8 @@ export const AdminHackathonsManagement = () => {
       {/* MODAL: CREATE NEW HACKATHON                              */}
       {/* ======================================================== */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in">
-          <div className="relative w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-8">
+        <div className="sheet-overlay z-50">
+          <div className="sheet-panel relative bg-white border border-slate-200">
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <h3 className="text-base font-bold">Create New Hackathon Event</h3>
               <button onClick={() => setIsCreateModalOpen(false)} className="text-slate-400 hover:text-white">✕</button>
@@ -1421,8 +1422,8 @@ export const AdminHackathonsManagement = () => {
       {/* MODAL: ADD PROBLEM STATEMENT                             */}
       {/* ======================================================== */}
       {isAddStatementModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md overflow-y-auto animate-in fade-in">
-          <div className="relative w-full max-w-xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-8">
+        <div className="sheet-overlay z-50">
+          <div className="sheet-panel relative bg-white border border-slate-200">
             <div className="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
               <h3 className="text-base font-bold">Add Problem Statement</h3>
               <button onClick={() => setIsAddStatementModalOpen(false)} className="text-slate-400 hover:text-white">✕</button>

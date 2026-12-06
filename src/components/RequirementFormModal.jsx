@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, ArrowRight, ArrowLeft, Send, Sparkles, Building, Mail, Phone, User, Clock, Video, BookOpen } from 'lucide-react';
 import { saveRequirementToSupabase } from '../lib/supabaseClient';
+import { notify } from '../lib/uiDialogs';
 
 export const RequirementFormModal = ({ isOpen, onClose, initialProduct = '', onSubmitSuccess }) => {
   const [step, setStep] = useState(1);
@@ -69,7 +70,7 @@ export const RequirementFormModal = ({ isOpen, onClose, initialProduct = '', onS
   const handleNext = (e) => {
     e.preventDefault();
     if (step === 1 && (!formData.name || !formData.email || !formData.phone)) {
-      alert('Please fill out all contact fields before proceeding.');
+      notify('Please fill out all contact fields before proceeding.');
       return;
     }
     if (step < 5) {
@@ -130,8 +131,8 @@ export const RequirementFormModal = ({ isOpen, onClose, initialProduct = '', onS
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white border border-slate-200 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl relative">
+    <div className="sheet-overlay z-50">
+      <div className="sheet-panel bg-white border border-slate-200 relative">
         {/* Modal Header */}
         <div className="flex items-center justify-between p-6 border-b border-slate-200 bg-slate-50">
           <div className="flex items-center gap-2">

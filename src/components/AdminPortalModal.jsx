@@ -57,6 +57,7 @@ import { AdminInternshipsManagement } from './enterprise/AdminInternshipsManagem
 import { AdminCOCManagement } from './enterprise/AdminCOCManagement';
 import { AdminHackathonsManagement } from './enterprise/AdminHackathonsManagement';
 import { AdminWorkshopSessionsManagement } from './enterprise/AdminWorkshopSessionsManagement';
+import { confirmAction, notify } from '../lib/uiDialogs';
 
 export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenInternLogin }) => {
   // Authentication & Unified Role State
@@ -709,11 +710,11 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
   const handleUpdatePin = (e) => {
     e.preventDefault();
     if (newPin !== confirmPin) {
-      alert('PINs do not match. Please try again.');
+      notify('PINs do not match. Please try again.');
       return;
     }
     if (newPin.length < 4) {
-      alert('PIN must be at least 4 digits/characters.');
+      notify('PIN must be at least 4 digits/characters.');
       return;
     }
     localStorage.setItem('sh_admin_pin', newPin);
@@ -737,8 +738,8 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
     }
   };
 
-  const deleteItem = (id, type) => {
-    if (window.confirm('Are you sure you want to delete this lead record?')) {
+  const deleteItem = async (id, type) => {
+    if (await confirmAction('Are you sure you want to delete this lead record?', { confirmLabel: 'Delete', danger: true })) {
       if (type === 'consultation') {
         const updated = consultations.filter(item => item.id !== id);
         setConsultations(updated);
@@ -832,7 +833,7 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
   const handleSaveMember = (e) => {
     e.preventDefault();
     if (!memberFormData.name) {
-      alert('Please fill out the Full Name.');
+      notify('Please fill out the Full Name.');
       return;
     }
 
@@ -898,8 +899,8 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
     }
   };
 
-  const handleDeleteMember = (id) => {
-    if (window.confirm(`Are you sure you want to remove team member ${id}?`)) {
+  const handleDeleteMember = async (id) => {
+    if (await confirmAction(`Are you sure you want to remove team member ${id}?`, { confirmLabel: 'Delete', danger: true })) {
       const deletedIds = JSON.parse(localStorage.getItem('sh_deleted_members') || '[]');
       if (!deletedIds.includes(id)) {
         deletedIds.push(id);
@@ -948,7 +949,7 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
   const handleSaveAssignedTask = async (e) => {
     e.preventDefault();
     if (!taskFormData.memberIds.length || !taskFormData.title) {
-      alert('Please select at least one team member or batch and enter a task title.');
+      notify('Please select at least one team member or batch and enter a task title.');
       return;
     }
 
@@ -983,7 +984,7 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
 
 
   const handleDeleteTask = async (id) => {
-    if (window.confirm(`Are you sure you want to delete task ${id}?`)) {
+    if (await confirmAction(`Are you sure you want to delete task ${id}?`, { confirmLabel: 'Delete', danger: true })) {
       // Use TaskContext removal
       await removeTask(id);
     }
@@ -1104,8 +1105,8 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
     setIsEditingWorkshop(false);
   };
 
-  const handleDeleteWorkshop = (id) => {
-    if (window.confirm('Are you sure you want to remove this workshop entry?')) {
+  const handleDeleteWorkshop = async (id) => {
+    if (await confirmAction('Are you sure you want to remove this workshop entry?', { confirmLabel: 'Delete', danger: true })) {
       const updated = workshops.filter(w => w.id !== id);
       setWorkshops(updated);
       localStorage.setItem('sh_workshops', JSON.stringify(updated));
@@ -1247,7 +1248,7 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
   const handleSaveBatch = (e) => {
     e.preventDefault();
     if (!batchFormData.name) {
-      alert('Please enter a batch name.');
+      notify('Please enter a batch name.');
       return;
     }
 
@@ -1266,8 +1267,8 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
     setTimeout(() => setUpdateSuccessMsg(''), 4000);
   };
 
-  const handleDeleteBatch = (id) => {
-    if (window.confirm('Are you sure you want to delete this batch?')) {
+  const handleDeleteBatch = async (id) => {
+    if (await confirmAction('Are you sure you want to delete this batch?', { confirmLabel: 'Delete', danger: true })) {
       const updated = batches.filter(b => b.id !== id);
       setBatches(updated);
       localStorage.setItem('sh_intern_batches', JSON.stringify(updated));
@@ -3961,8 +3962,8 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
 
       {/* 1. Task Work Update Modal (Staff) */}
       {editingTaskId && (
-        <div className="fixed inset-0 z-[120] bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-white max-w-lg w-full p-6 sm:p-7 rounded-3xl border border-slate-200 shadow-2xl space-y-4">
+        <div className="sheet-overlay z-[120]">
+          <div className="sheet-panel bg-white p-6 sm:p-7 border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <Edit3 className="w-4 h-4 text-blue-600" />
@@ -4050,8 +4051,8 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
 
       {/* 2. Add Team Member Modal (Employee / Intern) - Website Clean Light UI */}
       {isAddingMember && (
-        <div className="fixed inset-0 z-[120] bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-white max-w-xl w-full p-6 sm:p-7 rounded-3xl border border-slate-200 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto text-left">
+        <div className="sheet-overlay z-[120]">
+          <div className="sheet-panel bg-white p-6 sm:p-7 border border-slate-200 space-y-4 text-left">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
@@ -4468,8 +4469,8 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
 
       {/* 3. Assign Task Modal */}
       {isAssigningTask && (
-        <div className="fixed inset-0 z-[120] bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-white max-w-lg w-full p-6 sm:p-7 rounded-3xl border border-slate-200 shadow-2xl space-y-4">
+        <div className="sheet-overlay z-[120]">
+          <div className="sheet-panel bg-white p-6 sm:p-7 border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
                 <FileText className="w-5 h-5 text-blue-600" />
@@ -4552,8 +4553,8 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
 
       {/* 4. Add/Edit Workshop Modal */}
       {isEditingWorkshop && (
-        <div className="fixed inset-0 z-[120] bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-white max-w-lg w-full p-6 sm:p-7 rounded-3xl border border-slate-200 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="sheet-overlay z-[120]">
+          <div className="sheet-panel bg-white p-6 sm:p-7 border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-bold text-slate-900">Workshop Catalog Details</h3>
               <button onClick={() => setIsEditingWorkshop(false)} className="text-slate-400 hover:text-slate-700 hover:bg-slate-100 p-1.5 rounded-full transition-colors">
@@ -4620,8 +4621,8 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
 
       {/* 5. Create Batch Modal */}
       {isAddingBatch && (
-        <div className="fixed inset-0 z-[120] bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white max-w-lg w-full p-6 sm:p-8 rounded-3xl border border-slate-200 space-y-4 shadow-2xl">
+        <div className="sheet-overlay z-[120]">
+          <div className="sheet-panel bg-white p-6 sm:p-8 border border-slate-200 space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2">
                 <Layers className="w-5 h-5 text-violet-600" />
@@ -4717,8 +4718,8 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
 
       {/* 6. Batch Details & Top Performer Spotlight Modal */}
       {selectedBatch && (
-        <div className="fixed inset-0 z-[125] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white max-w-2xl w-full p-6 sm:p-8 rounded-3xl border border-slate-200/90 space-y-5 max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div className="sheet-overlay z-[125]">
+          <div className="sheet-panel bg-white p-6 sm:p-8 border border-slate-200/90 space-y-5">
             <div className="flex items-start justify-between border-b border-slate-100 pb-4">
               <div>
                 <div className="flex items-center gap-2">
@@ -4884,8 +4885,8 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
 
       {/* 7. Deep-Dive Member Analytics Modal (for Intern or Employee) */}
       {analyzingMember && (
-        <div className="fixed inset-0 z-[130] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white max-w-3xl w-full p-6 sm:p-8 rounded-3xl border border-slate-200/90 space-y-6 max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div className="sheet-overlay z-[130]">
+          <div className="sheet-panel bg-white p-6 sm:p-8 border border-slate-200/90 space-y-6">
             {/* Header */}
             <div className="flex items-start justify-between border-b border-slate-100 pb-4">
               <div className="flex items-center gap-3">
@@ -5093,8 +5094,8 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
 
       {/* 8. Modify Candidate Work Hours Modal */}
       {editingWorkHoursMember && (
-        <div className="fixed inset-0 z-[140] bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white max-w-md w-full rounded-3xl border border-slate-200/90 shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
+        <div className="sheet-overlay z-[140]">
+          <div className="sheet-panel bg-white border border-slate-200/90">
             {/* Header */}
             <div className="bg-gradient-to-r from-blue-700 to-indigo-700 p-5 text-white flex items-center justify-between">
               <div className="flex items-center gap-3">

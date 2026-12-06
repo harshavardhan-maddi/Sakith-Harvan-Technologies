@@ -181,8 +181,8 @@ export const WorkshopSessionsPage = () => {
 
       {/* Status lookup modal */}
       {lookupOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-          <form onSubmit={handleLookup} className="glass-card bg-white max-w-sm w-full p-6 rounded-2xl border border-blue-200 space-y-4 shadow-2xl">
+        <div className="sheet-overlay z-50">
+          <form onSubmit={handleLookup} className="sheet-panel glass-card bg-white p-6 border border-blue-200 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-bold text-slate-900">Check Status / Pay</h3>
               <button type="button" onClick={() => setLookupOpen(false)} className="p-1 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Close">
@@ -191,11 +191,11 @@ export const WorkshopSessionsPage = () => {
             </div>
             <div>
               <label htmlFor="lk-id" className="block text-xs font-semibold text-slate-700 mb-1">Registration ID</label>
-              <input id="lk-id" className="form-input text-xs font-mono" placeholder="WSR-2026-XXXXXXXX" value={lookup.id} onChange={(e) => setLookup((l) => ({ ...l, id: e.target.value }))} />
+              <input id="lk-id" className="form-input text-xs font-mono" value={lookup.id} onChange={(e) => setLookup((l) => ({ ...l, id: e.target.value }))} />
             </div>
             <div>
               <label htmlFor="lk-mobile" className="block text-xs font-semibold text-slate-700 mb-1">Registered Mobile Number</label>
-              <input id="lk-mobile" type="tel" inputMode="numeric" className="form-input text-xs" placeholder="10-digit mobile number" value={lookup.mobile} onChange={(e) => setLookup((l) => ({ ...l, mobile: e.target.value }))} />
+              <input id="lk-mobile" type="tel" inputMode="numeric" className="form-input text-xs" value={lookup.mobile} onChange={(e) => setLookup((l) => ({ ...l, mobile: e.target.value }))} />
             </div>
             {lookupError && <p className="text-xs text-red-600">{lookupError}</p>}
             <button type="submit" disabled={lookupBusy} className="btn-cyan w-full text-xs py-3 cursor-pointer disabled:opacity-60">

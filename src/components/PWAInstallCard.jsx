@@ -298,8 +298,8 @@ export const PWAInstallCard = () => {
 
       {/* iOS Installation Instruction Modal */}
       {showIOSGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="glass-card max-w-md w-full p-6 sm:p-8 rounded-3xl border border-blue-200 space-y-5 relative shadow-2xl">
+        <div className="sheet-overlay z-50">
+          <div className="sheet-panel glass-card p-6 sm:p-8 border border-blue-200 space-y-5 relative">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div className="flex items-center gap-2">
                 <Smartphone className="w-5 h-5 text-blue-600" />
@@ -357,8 +357,8 @@ export const PWAInstallCard = () => {
 
       {/* Desktop / Manual Browser Guide Modal */}
       {showDesktopGuide && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="glass-card max-w-md w-full p-6 sm:p-8 rounded-3xl border border-blue-200 space-y-5 relative shadow-2xl">
+        <div className="sheet-overlay z-50">
+          <div className="sheet-panel glass-card p-6 sm:p-8 border border-blue-200 space-y-5 relative">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div className="flex items-center gap-2">
                 <Monitor className="w-5 h-5 text-blue-600" />

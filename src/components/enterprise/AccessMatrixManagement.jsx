@@ -9,6 +9,7 @@ import {
   DEFAULT_PERMISSIONS, 
   SUPER_ADMIN_CREDENTIALS 
 } from '../../lib/enterprisePortalStore';
+import { confirmAction, notify } from '../../lib/uiDialogs';
 
 export const AccessMatrixManagement = ({ currentUser }) => {
   const [users, setUsers] = useState(getStoredUsers());
@@ -55,7 +56,7 @@ export const AccessMatrixManagement = ({ currentUser }) => {
 
   const handleOpenEdit = (user) => {
     if (user.id === SUPER_ADMIN_CREDENTIALS.id) {
-      alert('Super Admin credentials and access matrix are fixed for enterprise security.');
+      notify('Super Admin credentials and access matrix are fixed for enterprise security.');
       return;
     }
     setEditingUserId(user.id);
@@ -72,12 +73,12 @@ export const AccessMatrixManagement = ({ currentUser }) => {
     setIsModalOpen(true);
   };
 
-  const handleDeleteUser = (userId) => {
+  const handleDeleteUser = async (userId) => {
     if (userId === SUPER_ADMIN_CREDENTIALS.id) {
-      alert('Cannot delete the root Super Administrator account.');
+      notify('Cannot delete the root Super Administrator account.');
       return;
     }
-    if (window.confirm(`Are you sure you want to delete login for "${userId}"?`)) {
+    if (await confirmAction(`Are you sure you want to delete login for "${userId}"?`, { confirmLabel: 'Delete', danger: true })) {
       const updated = users.filter(u => u.id !== userId);
       setUsers(updated);
       saveUsersDirectory(updated);
@@ -98,7 +99,7 @@ export const AccessMatrixManagement = ({ currentUser }) => {
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!formData.id || !formData.name) {
-      alert('User ID and Name are required.');
+      notify('User ID and Name are required.');
       return;
     }
 
@@ -108,7 +109,7 @@ export const AccessMatrixManagement = ({ currentUser }) => {
       showToast(`User ${formData.id} permissions matrix updated!`);
     } else {
       if (users.some(u => u.id.toUpperCase() === formData.id.toUpperCase())) {
-        alert(`User with ID ${formData.id} already exists. Please choose a different ID.`);
+        notify(`User with ID ${formData.id} already exists. Please choose a different ID.`);
         return;
       }
       updatedUsers = [...users, formData];
@@ -323,8 +324,8 @@ export const AccessMatrixManagement = ({ currentUser }) => {
 
       {/* CREATE / EDIT USER MODAL WITH GRANULAR ACCESS MATRIX */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white max-w-2xl w-full p-6 sm:p-8 rounded-3xl border border-slate-200/90 shadow-2xl space-y-6 max-h-[90vh] overflow-y-auto text-slate-900">
+        <div className="sheet-overlay z-[150]">
+          <div className="sheet-panel bg-white p-6 sm:p-8 border border-slate-200/90 space-y-6 text-slate-900">
             <div className="flex items-center justify-between border-b border-slate-100 pb-4">
               <div>
                 <h3 className="text-lg font-bold text-slate-900">

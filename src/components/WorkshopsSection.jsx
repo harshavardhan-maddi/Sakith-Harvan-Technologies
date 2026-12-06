@@ -181,8 +181,8 @@ export const WorkshopsSection = ({ onOpenRequirement, onBookWorkshop }) => {
 
       {/* Workshop Details Drawer Modal */}
       {activeWorkshopModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="glass-card max-w-xl w-full p-6 sm:p-8 rounded-2xl border border-blue-200 relative space-y-6 max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div className="sheet-overlay z-50">
+          <div className="sheet-panel glass-card p-6 sm:p-8 border border-blue-200 relative space-y-6">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <span className="px-3 py-1 rounded-md bg-blue-50 text-blue-700 text-xs font-mono font-semibold">

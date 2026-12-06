@@ -25,6 +25,7 @@ import {
   isApplicationDeadlineCrossed
 } from '../../lib/internshipStore';
 import { supabase } from '../../lib/supabaseClient';
+import { confirmAction, notify } from '../../lib/uiDialogs';
 
 export const AdminInternshipsManagement = () => {
   const [internships, setInternships] = useState([]);
@@ -203,7 +204,7 @@ export const AdminInternshipsManagement = () => {
     e.preventDefault();
     const finalDomain = (isAddingNewDomain ? customDomainInput : formData.domain || '').trim();
     if (!formData.title || !finalDomain || !formData.timeline) {
-      alert('Please fill in title, domain, and timeline.');
+      notify('Please fill in title, domain, and timeline.');
       return;
     }
 
@@ -252,7 +253,7 @@ export const AdminInternshipsManagement = () => {
       ? `Are you sure you want to delete "${item.title}"?\n\nNOTE: Since this is the last remaining posting in domain "${domain}", the domain itself will also be deleted from Supabase and the website.`
       : `Are you sure you want to delete "${item.title}" from Supabase database and the portal?`;
 
-    if (window.confirm(confirmMsg)) {
+    if (await confirmAction(confirmMsg, { confirmLabel: 'Delete', danger: true })) {
       setSyncStatusMsg(`Deleting "${item.title}" from Supabase database...`);
       await deleteInternship(id);
       await loadData();
@@ -267,7 +268,7 @@ export const AdminInternshipsManagement = () => {
 
   const handleDeleteDomain = async (domainName) => {
     const count = internships.filter(i => i.domain === domainName).length;
-    if (window.confirm(`Are you sure you want to delete the entire domain "${domainName}" and all ${count} associated internship postings from Supabase and the portal?`)) {
+    if (await confirmAction(`Are you sure you want to delete the entire domain "${domainName}" and all ${count} associated internship postings from Supabase and the portal?`, { confirmLabel: 'Delete', danger: true })) {
       setSyncStatusMsg(`Deleting domain "${domainName}" and associated postings from Supabase...`);
       await deleteDomain(domainName);
       await loadData();
@@ -295,7 +296,7 @@ export const AdminInternshipsManagement = () => {
   // ONE-CLICK EXCEL SPREADSHEET DOWNLOAD
   const handleDownloadExcel = () => {
     if (applications.length === 0) {
-      alert('No candidate applications found to download.');
+      notify('No candidate applications found to download.');
       return;
     }
     const success = exportCandidatesToExcel(applications);
@@ -307,7 +308,7 @@ export const AdminInternshipsManagement = () => {
 
   const handleExportCSV = () => {
     if (applications.length === 0) {
-      alert('No applications to export.');
+      notify('No applications to export.');
       return;
     }
     const headers = ['Application ID', 'Candidate Name', 'Email', 'Phone', 'College', 'Branch', 'Year', 'Degree', 'Role Applied', 'Status', 'Submitted Date', 'Resume Link'];
@@ -1146,8 +1147,8 @@ export const AdminInternshipsManagement = () => {
       {/* MODAL: ADD / EDIT INTERNSHIP                             */}
       {/* ======================================================== */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 sm:p-8 max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 relative space-y-6">
+        <div className="sheet-overlay z-50">
+          <div className="sheet-panel bg-white p-6 sm:p-8 border border-slate-200 relative space-y-6">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
                 <h3 className="text-xl font-bold text-slate-900">
@@ -1364,8 +1365,8 @@ export const AdminInternshipsManagement = () => {
       {/* MODAL: VIEW CANDIDATE APPLICATION                        */}
       {/* ======================================================== */}
       {viewingApp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 sm:p-8 max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 relative space-y-6">
+        <div className="sheet-overlay z-50">
+          <div className="sheet-panel bg-white p-6 sm:p-8 border border-slate-200 relative space-y-6">
             <div className="flex items-start justify-between border-b border-slate-200 pb-4">
               <div>
                 <span className="font-mono text-xs font-bold text-blue-600">{viewingApp.id}</span>

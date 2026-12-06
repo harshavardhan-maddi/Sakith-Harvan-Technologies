@@ -1304,8 +1304,8 @@ export const CourseOfCareerPage = ({ onOpenRequirement, onOpenConsultation }) =>
       {/* MODAL: ANIMATED MASCOT LOGIN & SIGNUP                    */}
       {/* ======================================================== */}
       {isAuthModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-slate-200 relative space-y-6">
+        <div className="sheet-overlay z-50">
+          <div className="sheet-panel bg-white p-6 sm:p-8 border border-slate-200 relative space-y-6">
             
             {/* Close Button */}
             <button
@@ -1466,8 +1466,8 @@ export const CourseOfCareerPage = ({ onOpenRequirement, onOpenConsultation }) =>
       {/* MODAL: ADMIN CONTROLLED PAYMENT CHECKOUT                 */}
       {/* ======================================================== */}
       {isPaymentModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-slate-200 relative space-y-6">
+        <div className="sheet-overlay z-50">
+          <div className="sheet-panel bg-white p-6 sm:p-8 border border-slate-200 relative space-y-6">
             <div className="flex items-start justify-between border-b border-slate-100 pb-3">
               <div>
                 <span className="text-[10px] font-bold text-blue-600 uppercase tracking-wider">Official Program Enrollment</span>

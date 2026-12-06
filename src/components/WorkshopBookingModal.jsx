@@ -67,8 +67,8 @@ export const WorkshopBookingModal = ({ isOpen, onClose, workshopTitle = '', onSu
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="glass-card max-w-lg w-full p-6 sm:p-8 rounded-3xl border border-blue-200 relative space-y-6 max-h-[90vh] overflow-y-auto shadow-2xl">
+    <div className="sheet-overlay z-50">
+      <div className="sheet-panel glass-card p-6 sm:p-8 border border-blue-200 relative space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-200 pb-4">
           <div>

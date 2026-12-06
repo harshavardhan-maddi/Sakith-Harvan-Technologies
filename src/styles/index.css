@@ -818,3 +818,98 @@ main section:not(#hero) {
   content-visibility: auto;
   contain-intrinsic-size: 1px 700px;
 }
+
+/* =================================================================== */
+/* SHEETS — no centered dialog boxes anywhere.                         */
+/* Mobile: bottom sheet that slides up. Desktop (≥768px): full screen. */
+/* Usage: wrapper "sheet-overlay z-[..]" > panel "sheet-panel ..."      */
+/* =================================================================== */
+@keyframes sheet-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes sheet-slide-up {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+.sheet-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: rgba(15, 23, 42, 0.5);
+  animation: sheet-fade-in 0.2s ease-out;
+}
+
+.sheet-panel {
+  position: relative;
+  width: 100%;
+  max-width: none;
+  max-height: 92vh;
+  max-height: 92dvh;
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 24px 24px 0 0;
+  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
+  box-shadow: 0 -12px 40px -12px rgba(15, 23, 42, 0.35);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  animation: sheet-slide-up 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Grab handle on the mobile bottom sheet */
+.sheet-panel::before {
+  content: '';
+  display: block;
+  width: 40px;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.7);
+  margin: 8px auto 10px;
+}
+
+/* Translucent cards become solid when used as a sheet (explicit bg-* classes win) */
+.sheet-panel.glass-card:not([class*=" bg-"]) {
+  background: #ffffff;
+}
+
+.sheet-panel.glass-card:hover {
+  transform: none;
+  border-color: rgba(226, 232, 240, 0.9);
+  box-shadow: 0 -12px 40px -12px rgba(15, 23, 42, 0.35);
+}
+
+@media (min-width: 768px) {
+  .sheet-overlay {
+    justify-content: stretch;
+    background: #f8fafc;
+  }
+
+  .sheet-panel {
+    height: 100vh;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+    /* Full-screen page with a centered, readable content column */
+    padding-left: max(2rem, calc((100vw - 960px) / 2));
+    padding-right: max(2rem, calc((100vw - 960px) / 2));
+    animation: sheet-fade-in 0.2s ease-out;
+  }
+
+  .sheet-panel::before {
+    display: none;
+  }
+
+  .sheet-panel.glass-card:hover {
+    border-color: transparent;
+    box-shadow: none;
+  }
+}

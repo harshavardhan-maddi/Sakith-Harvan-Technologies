@@ -402,7 +402,7 @@ const friendlyPaymentError = (message = '') => {
     return 'We could not verify this payment. If money was deducted, use "Check Status" or contact us with your Registration ID.';
   if (message.includes('REGISTRATION_NOT_FOUND')) return 'Registration not found.';
   if (message.includes('MISSING_FIELDS')) return 'Payment details were incomplete. Please try again.';
-  if (message.includes('RAZORPAY_ERROR')) return `Payment gateway error: ${message.split('RAZORPAY_ERROR:')[1]?.trim() || 'please try again.'}`;
+  if (message.includes('RAZORPAY_ERROR')) return `Payment gateway error: ${message.replace('RAZORPAY_ERROR', '').trim() || 'please try again.'}`;
   return 'Could not reach the payment gateway. Please check your connection and try again.';
 };
 
@@ -437,7 +437,10 @@ const postJson = async (path, body) => {
     throw new Error(friendlyPaymentError(''));
   }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(friendlyPaymentError(`${data.error || ''} ${data.message || ''}`));
+  if (!res.ok) {
+    if (!data.error) throw new Error(`Payment service is unavailable right now (HTTP ${res.status}). Please refresh the page and try again.`);
+    throw new Error(friendlyPaymentError(`${data.error} ${data.message || ''}`));
+  }
   return data;
 };
 

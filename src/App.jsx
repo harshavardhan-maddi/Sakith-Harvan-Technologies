@@ -19,6 +19,7 @@ import { HackathonsPage } from './components/hackathons/HackathonsPage';
 import { WorkshopSessionsPage } from './components/workshop/WorkshopSessionsPage';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { DialogHost } from './components/DialogHost';
 import { OrbitAssistant } from './components/orbit/OrbitAssistant';
 
 // Lazy load large modals for instant page loading
@@ -115,6 +116,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-50 text-slate-800 selection:bg-blue-600 selection:text-white flex flex-col font-sans">
+      <DialogHost />
+
       {/* Brand Intro Splash Animation */}
       {showSplash && <IntroSplash onFinish={() => setShowSplash(false)} />}
 
@@ -271,8 +274,8 @@ export default function App() {
       {/* MODALS */}
       {/* 1. Modal Consultation Booking */}
       {isConsultationModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="glass-card max-w-3xl w-full p-6 sm:p-8 rounded-2xl border border-blue-200 relative space-y-6 max-h-[90vh] overflow-y-auto shadow-2xl">
+        <div className="sheet-overlay z-50">
+          <div className="sheet-panel glass-card p-6 sm:p-8 border border-blue-200 relative space-y-6">
             <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
                 <h3 className="text-xl font-bold text-slate-900">Schedule Technical Consultation</h3>

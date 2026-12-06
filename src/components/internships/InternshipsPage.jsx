@@ -17,6 +17,7 @@ import {
 import { supabase } from '../../lib/supabaseClient';
 import { MarqueeAnnouncement } from '../common/MarqueeAnnouncement';
 import { InternshipSuccessModal } from './InternshipSuccessModal';
+import { notify } from '../../lib/uiDialogs';
 
 export const InternshipsPage = ({ onOpenRequirement, onOpenConsultation }) => {
   const [internships, setInternships] = useState([]);
@@ -149,7 +150,7 @@ export const InternshipsPage = ({ onOpenRequirement, onOpenConsultation }) => {
 
   const handleApplyClick = (internship) => {
     if (isApplicationDeadlineCrossed()) {
-      alert(timelineSettings?.closedMessage || 'Applications are closed and wait for next batch.');
+      notify(timelineSettings?.closedMessage || 'Applications are closed and wait for next batch.');
       return;
     }
     setApplyingInternship(internship);
@@ -159,12 +160,12 @@ export const InternshipsPage = ({ onOpenRequirement, onOpenConsultation }) => {
   const handleApplicationSubmit = (e) => {
     e.preventDefault();
     if (isApplicationDeadlineCrossed()) {
-      alert(timelineSettings?.closedMessage || 'Applications are closed and wait for next batch.');
+      notify(timelineSettings?.closedMessage || 'Applications are closed and wait for next batch.');
       setApplyingInternship(null);
       return;
     }
     if (!applicationForm.candidateName || !applicationForm.email || !applicationForm.phone || !applicationForm.college) {
-      alert('Please fill in all required fields (Name, Email, Phone, College).');
+      notify('Please fill in all required fields (Name, Email, Phone, College).');
       return;
     }
 
@@ -177,7 +178,7 @@ export const InternshipsPage = ({ onOpenRequirement, onOpenConsultation }) => {
         internships.find(i => i.id === existingApp.internshipId)?.domain || 
         existingApp.internshipTitle || 
         'Internship';
-      alert(`You have already applied for the ${appliedDomain} domain!`);
+      notify(`You have already applied for the ${appliedDomain} domain!`);
       return;
     }
 
@@ -681,8 +682,8 @@ export const InternshipsPage = ({ onOpenRequirement, onOpenConsultation }) => {
       {/* MODAL 1: EXPLORE DETAILS MODAL                           */}
       {/* ======================================================== */}
       {exploringInternship && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl max-w-3xl w-full p-6 sm:p-8 max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-300 relative space-y-6 text-black">
+        <div className="sheet-overlay z-50">
+          <div className="sheet-panel bg-white p-6 sm:p-8 border border-slate-300 relative space-y-6 text-black">
             {/* Header */}
             <div className="flex items-start justify-between border-b border-slate-300 pb-4">
               <div>
@@ -813,8 +814,8 @@ export const InternshipsPage = ({ onOpenRequirement, onOpenConsultation }) => {
         const alreadyAppliedDomainName = existingAppMatch ? (existingAppMatch.domain || internships.find(i => i.id === existingAppMatch.internshipId)?.domain || existingAppMatch.internshipTitle || 'Internship') : null;
 
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="bg-white rounded-2xl max-w-2xl w-full p-6 sm:p-8 max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200 relative space-y-6">
+          <div className="sheet-overlay z-50">
+            <div className="sheet-panel bg-white p-6 sm:p-8 border border-slate-200 relative space-y-6">
               {/* Header */}
               <div className="flex items-start justify-between border-b border-slate-200 pb-4">
                 <div>

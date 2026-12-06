@@ -958,8 +958,8 @@ export const AttendanceManagement = () => {
           CANDIDATE AUDIT & SHIFT DETAILS MODAL
          ========================================================================= */}
       {selectedCandidate && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-lg w-full overflow-hidden animate-in zoom-in-95 duration-200">
+        <div className="sheet-overlay z-50">
+          <div className="sheet-panel bg-white border border-slate-200">
             {/* Modal Header */}
             <div className="bg-gradient-to-r from-slate-900 to-slate-800 p-5 text-white flex items-center justify-between">
               <div className="flex items-center gap-3">

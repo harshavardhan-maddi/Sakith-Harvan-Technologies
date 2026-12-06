@@ -10,6 +10,7 @@ import {
   lockTeamProblemStatement,
   getStoredHackathons 
 } from '../../lib/hackathonStore';
+import { notify } from '../../lib/uiDialogs';
 
 export const HackathonTeamWorkspaceModal = ({ 
   isOpen, 
@@ -94,7 +95,7 @@ export const HackathonTeamWorkspaceModal = ({
   const handleLockStatement = (psId) => {
     if (!currentTeam) return;
     if (isStatementLockClosed) {
-      alert('The deadline for selecting or locking problem statements has passed (Fixed by Admin).');
+      notify('The deadline for selecting or locking problem statements has passed (Fixed by Admin).');
       return;
     }
     const updated = lockTeamProblemStatement(currentTeam.id, psId);
@@ -116,7 +117,7 @@ export const HackathonTeamWorkspaceModal = ({
     e.preventDefault();
     if (!currentTeam) return;
     if (isSubmissionClosed) {
-      alert('The submission deadline has passed. Modifications are currently locked.');
+      notify('The submission deadline has passed. Modifications are currently locked.');
       return;
     }
 

@@ -9,6 +9,7 @@ import {
   deleteQuotationFromSupabase,
   fetchQuotationsFromSupabase
 } from '../lib/supabaseClient';
+import { confirmAction, notify } from '../lib/uiDialogs';
 
 export const SOFTWARE_TYPES = [
   { id: 'erp', name: 'ERP System', defaultPricePerLogin: 85, isErp: true, note: 'Default ₹85/- per login (Customizable)' },
@@ -298,8 +299,8 @@ export const QuotationMaker = () => {
     setSelectedPreview(newQuotation);
   };
 
-  const handleDeleteQuotation = (id) => {
-    if (window.confirm('Are you sure you want to delete this quotation?')) {
+  const handleDeleteQuotation = async (id) => {
+    if (await confirmAction('Are you sure you want to delete this quotation?', { confirmLabel: 'Delete', danger: true })) {
       const updated = quotations.filter(q => q.id !== id);
       setQuotations(updated);
       localStorage.setItem('sh_quotations', JSON.stringify(updated));
@@ -313,7 +314,7 @@ export const QuotationMaker = () => {
   const handlePrintPDF = (q) => {
     const printWindow = window.open('', '_blank', 'width=950,height=1050');
     if (!printWindow) {
-      alert('Please allow popups to generate and download PDF quotation.');
+      notify('Please allow popups to generate and download PDF quotation.');
       return;
     }
 
@@ -621,8 +622,8 @@ export const QuotationMaker = () => {
 
       {/* STEP-BY-STEP QUOTATION CREATION WIZARD MODAL */}
       {isWizardOpen && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="glass-card max-w-2xl w-full p-6 sm:p-8 rounded-3xl border border-red-500/40 space-y-6 max-h-[90vh] overflow-y-auto glow-blue">
+        <div className="sheet-overlay z-[120]">
+          <div className="sheet-panel glass-card p-6 sm:p-8 border border-red-500/40 space-y-6">
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div className="flex items-center gap-2">
                 <div className="p-2 rounded-xl bg-red-950 text-rose-400 border border-red-500/30">
@@ -1161,8 +1162,8 @@ export const QuotationMaker = () => {
 
       {/* DOCUMENT LIVE PREVIEW MODAL (2-PAGE LAYOUT PREVIEW) */}
       {selectedPreview && (
-        <div className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-slate-950/90 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="glass-card max-w-4xl w-full p-6 sm:p-8 rounded-3xl border border-red-500/50 space-y-6 max-h-[94vh] overflow-y-auto bg-slate-900">
+        <div className="sheet-overlay z-[130]">
+          <div className="sheet-panel glass-card p-6 sm:p-8 border border-red-500/50 space-y-6 bg-slate-900">
             {/* Modal Top Bar */}
             <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div className="flex items-center gap-2">
