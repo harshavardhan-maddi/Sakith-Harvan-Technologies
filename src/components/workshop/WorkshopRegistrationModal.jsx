@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   X, User, Mail, Phone, School, Layers, Hash, Lock, ShieldCheck, ArrowRight, ArrowLeft,
-  CheckCircle2, Copy, Check, AlertCircle, Clock, IndianRupee, Loader2, CreditCard, RefreshCw, ExternalLink
+  CheckCircle2, Copy, Check, AlertCircle, Clock, IndianRupee, Loader2, CreditCard, RefreshCw
 } from 'lucide-react';
 import {
   REGISTRATION_STATUS,
@@ -10,12 +10,14 @@ import {
   formatINR,
   checkDuplicateRegistration,
   createLockedRegistration,
-  createPaymentLink,
-  checkPaymentStatus
+  loadRazorpayCheckout,
+  createRazorpayOrder,
+  verifyRazorpayPayment,
+  refreshPaymentStatus
 } from '../../lib/workshopSessionStore';
 
-const POLL_INTERVAL_MS = 5000;
-const POLL_TIMEOUT_MS = 20 * 60 * 1000;
+// Public key only. The KEY_SECRET stays server-side (Supabase Vault).
+const RAZORPAY_KEY_ID = import.meta.env.VITE_RAZORPAY_KEY_ID;
 
 const EMPTY_FORM = { name: '', email: '', mobile: '', college: '', section: '', rollNumber: '' };
 
@@ -50,17 +52,15 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [copied, setCopied] = useState('');
-  const [paymentLinkUrl, setPaymentLinkUrl] = useState('');
-  const [awaitingPayment, setAwaitingPayment] = useState(false);
   const [checking, setChecking] = useState(false);
   const [statusNote, setStatusNote] = useState('');
-  const pollStartedAt = useRef(0);
 
   const sessionName = registration?.sessionName || session?.name;
   const sessionDuration = registration?.sessionDuration || session?.duration;
   const amount = registration ? registration.amount : Number(session?.cost) || 0;
 
-  // Ask Cashfree (server-side) whether this registration is paid.
+  // Ask Razorpay (server-side) whether this registration's order was paid — recovers payments
+  // whose browser closed before verification finished.
   const runPaymentCheck = useCallback(
     async ({ silent = false } = {}) => {
       if (!registration?.id) return;
@@ -70,13 +70,12 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
         setStatusNote('');
       }
       try {
-        const fresh = await checkPaymentStatus(registration.id);
+        const fresh = await refreshPaymentStatus(registration.id);
         if (fresh) setRegistration(fresh);
         if (fresh?.status === REGISTRATION_STATUS.PAID) {
-          setAwaitingPayment(false);
           setStep(4);
         } else if (!silent) {
-          setStatusNote('Payment not received yet. If you just paid, wait a few seconds and check again.');
+          setStatusNote('No completed payment found yet for this registration.');
         }
       } catch (err) {
         if (!silent) setErrorMsg(err.message);
@@ -87,31 +86,11 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
     [registration?.id]
   );
 
-  // On opening the payment step for an existing registration (e.g. returning from Cashfree), check right away.
+  // Resuming an existing registration: check once in case it was paid but not yet verified.
   useEffect(() => {
     if (step === 3 && existingRegistration?.id) runPaymentCheck({ silent: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // While the student is paying in the Cashfree tab, poll and re-check when they come back to this tab.
-  useEffect(() => {
-    if (!awaitingPayment || step !== 3) return undefined;
-    const timer = setInterval(() => {
-      if (Date.now() - pollStartedAt.current > POLL_TIMEOUT_MS) {
-        setAwaitingPayment(false);
-        return;
-      }
-      runPaymentCheck({ silent: true });
-    }, POLL_INTERVAL_MS);
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') runPaymentCheck({ silent: true });
-    };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [awaitingPayment, step, runPaymentCheck]);
 
   const handleChange = (key, value) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -165,30 +144,56 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
   const handlePayNow = async () => {
     setErrorMsg('');
     setStatusNote('');
-    // Open the tab synchronously (inside the click) so popup blockers allow it; point it at Cashfree once the link is ready.
-    const payWindow = window.open('', '_blank');
     setBusy(true);
     try {
-      const result = await createPaymentLink(registration.id);
-      if (result?.status === 'Paid') {
-        payWindow?.close();
+      const [loaded, order] = await Promise.all([loadRazorpayCheckout(), createRazorpayOrder(registration.id)]);
+      if (order?.status === 'Paid') {
         await runPaymentCheck({ silent: true });
+        setStep(4);
         return;
       }
-      if (!result?.link_url) throw new Error('Payment gateway did not return a payment link. Please try again.');
-      setPaymentLinkUrl(result.link_url);
-      if (payWindow) {
-        payWindow.location.href = result.link_url;
-      } else {
-        window.location.href = result.link_url; // popup blocked: go to Cashfree in this tab, it returns here after payment
-        return;
-      }
-      pollStartedAt.current = Date.now();
-      setAwaitingPayment(true);
+      if (!loaded || !window.Razorpay) throw new Error('Could not load the Razorpay checkout. Check your internet connection and try again.');
+
+      const checkout = new window.Razorpay({
+        key: RAZORPAY_KEY_ID || order.key_id,
+        order_id: order.order_id,
+        amount: order.amount,
+        currency: order.currency,
+        name: 'Sakith Harvan Technologies',
+        description: `Workshop: ${registration.sessionName}`,
+        prefill: { name: registration.name, email: registration.email, contact: registration.mobile },
+        notes: { registration_id: registration.id },
+        theme: { color: '#2563eb' },
+        handler: async (response) => {
+          // Payment succeeded in Razorpay — confirm it server-side before showing success.
+          setBusy(true);
+          setStatusNote('Verifying your payment…');
+          try {
+            const fresh = await verifyRazorpayPayment(registration.id, response);
+            setStatusNote('');
+            if (fresh) setRegistration(fresh);
+            if (fresh?.status === REGISTRATION_STATUS.PAID) setStep(4);
+          } catch (err) {
+            setStatusNote('');
+            setErrorMsg(err.message);
+          } finally {
+            setBusy(false);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setBusy(false);
+            setStatusNote('Payment cancelled. Your registration is saved — you can pay whenever you are ready.');
+          }
+        }
+      });
+      checkout.on('payment.failed', (resp) => {
+        const reason = resp?.error?.description || 'Payment failed.';
+        setErrorMsg(`${reason} No money was taken for this attempt — please try again.`);
+      });
+      checkout.open();
     } catch (err) {
-      payWindow?.close();
       setErrorMsg(err.message);
-    } finally {
       setBusy(false);
     }
   };
@@ -375,28 +380,13 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
                 className="btn-primary w-full text-xs py-3 justify-center cursor-pointer disabled:opacity-60"
               >
                 {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CreditCard className="w-4 h-4" />}
-                <span>{awaitingPayment ? 'Open Payment Page Again' : `Pay ${formatINR(amount)} Securely`}</span>
+                <span>{busy ? 'Processing…' : `Pay ${formatINR(amount)} Securely`}</span>
               </button>
               <p className="text-[11px] text-slate-500 leading-relaxed flex items-start gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-px" />
-                <span>Payments are processed by Cashfree (UPI, cards, net banking, wallets). The payment page opens in a new tab.</span>
+                <span>Payments are processed securely by Razorpay (UPI, cards, net banking, wallets).</span>
               </p>
             </div>
-
-            {awaitingPayment && (
-              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 text-xs text-slate-700 space-y-3">
-                <div className="flex items-center gap-2 font-semibold">
-                  <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-                  <span>Waiting for payment confirmation… Complete the payment in the Cashfree tab.</span>
-                </div>
-                {paymentLinkUrl && (
-                  <a href={paymentLinkUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-blue-600 font-semibold hover:underline">
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    Payment tab didn't open? Click here
-                  </a>
-                )}
-              </div>
-            )}
 
             {statusNote && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">{statusNote}</p>}
 
@@ -407,7 +397,7 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
               className="btn-secondary w-full text-xs py-3 cursor-pointer disabled:opacity-60"
             >
               {checking ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-              <span>I've Completed the Payment — Check Status</span>
+              <span>Already Paid? Check Status</span>
             </button>
           </div>
         )}

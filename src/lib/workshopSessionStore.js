@@ -1,10 +1,10 @@
 // Workshop Sessions Store
 // Admin publishes paid workshop sessions (name, duration, cost).
 // Students register (details are LOCKED after confirmation), then pay the
-// admin-defined amount through a Cashfree payment link created for their
-// registration. Payment status is confirmed with Cashfree server-side
-// (Postgres functions in supabase/cashfree_workshop_payments.sql) — the
-// Cashfree secret key never reaches the browser.
+// admin-defined amount with Razorpay Standard Checkout. Orders are created and
+// payment signatures verified server-side by Postgres functions
+// (supabase/razorpay_workshop_payments.sql) — the Razorpay KEY_SECRET never
+// reaches the browser; only the public KEY_ID (VITE_RAZORPAY_KEY_ID) does.
 //
 // Persistence: localStorage cache + Supabase sync.
 
@@ -23,12 +23,9 @@ export const WORKSHOP_EVENTS = {
 export const REGISTRATION_STATUS = {
   PAYMENT_PENDING: 'Payment Pending',     // details locked, not paid yet
   PAYMENT_SUBMITTED: 'Payment Submitted', // legacy (manual UPI flow) — awaiting admin verification
-  PAID: 'Paid',                           // confirmed by Cashfree (or by admin)
+  PAID: 'Paid',                           // Razorpay signature verified (or marked by admin)
   REJECTED: 'Payment Rejected'            // revoked/rejected by admin, student can pay again
 };
-
-// Query param used as the Cashfree return URL so the site can confirm payment on return.
-export const PAYMENT_RETURN_PARAM = 'workshop_payment';
 
 /* ------------------------------------------------------------------ */
 /* Validation helpers                                                  */
@@ -162,7 +159,7 @@ const rowToRegistration = (r) => ({
   verifiedAt: r.verified_at,
   adminNote: r.admin_note || '',
   paymentGateway: r.payment_gateway || '',
-  paymentLinkId: r.payment_link_id || '',
+  paymentOrderId: r.payment_order_id || '',
   gatewayStatus: r.gateway_status || '',
   createdAt: r.created_at,
   updatedAt: r.updated_at || r.created_at
@@ -392,49 +389,85 @@ export const deleteRegistration = async (id) => {
 };
 
 /* ------------------------------------------------------------------ */
-/* CASHFREE PAYMENTS (server-side via Supabase RPC)                    */
+/* RAZORPAY STANDARD CHECKOUT (orders + verification via Supabase RPC) */
 /* ------------------------------------------------------------------ */
+const RAZORPAY_CHECKOUT_SRC = 'https://checkout.razorpay.com/v1/checkout.js';
+
 const friendlyPaymentError = (message = '') => {
-  if (message.includes('CASHFREE_NOT_CONFIGURED')) return 'Online payment is not set up yet. Please try again later or contact us.';
+  if (message.includes('RAZORPAY_NOT_CONFIGURED')) return 'Online payment is not set up yet. Please try again later or contact us.';
+  if (message.includes('RAZORPAY_AUTH_FAILED')) return 'Payment gateway authentication failed. Please contact us.';
+  if (message.includes('AMOUNT_TOO_LOW')) return 'The amount is below the minimum of ₹1 accepted online.';
+  if (message.includes('SIGNATURE_MISMATCH') || message.includes('ORDER_MISMATCH'))
+    return 'We could not verify this payment. If money was deducted, use "Check Status" or contact us with your Registration ID.';
   if (message.includes('REGISTRATION_NOT_FOUND')) return 'Registration not found.';
-  if (message.includes('NOTHING_TO_PAY')) return 'There is nothing to pay for this registration.';
-  if (message.includes('CASHFREE_ERROR')) return `Payment gateway error: ${message.split('CASHFREE_ERROR:')[1]?.trim() || 'please try again.'}`;
+  if (message.includes('MISSING_FIELDS')) return 'Payment details were incomplete. Please try again.';
+  if (message.includes('RAZORPAY_ERROR')) return `Payment gateway error: ${message.split('RAZORPAY_ERROR:')[1]?.trim() || 'please try again.'}`;
   return 'Could not reach the payment gateway. Please check your connection and try again.';
 };
 
-export const buildPaymentReturnUrl = (registrationId) => {
-  const url = new URL(window.location.href);
-  url.search = '';
-  url.hash = '';
-  url.searchParams.set(PAYMENT_RETURN_PARAM, registrationId);
-  return url.toString();
+let razorpayScriptPromise = null;
+export const loadRazorpayCheckout = () => {
+  if (window.Razorpay) return Promise.resolve(true);
+  if (!razorpayScriptPromise) {
+    razorpayScriptPromise = new Promise((resolve) => {
+      const script = document.createElement('script');
+      script.src = RAZORPAY_CHECKOUT_SRC;
+      script.async = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => {
+        razorpayScriptPromise = null;
+        resolve(false);
+      };
+      document.body.appendChild(script);
+    });
+  }
+  return razorpayScriptPromise;
 };
 
-/** Creates (or reuses) the Cashfree payment link for this registration. */
-export const createPaymentLink = async (registrationId) => {
-  const { data, error } = await supabase.rpc('create_workshop_payment_link', {
-    p_registration_id: registrationId,
-    p_return_url: buildPaymentReturnUrl(registrationId)
-  });
+/**
+ * Step 1 — create (or reuse) the Razorpay order for this registration.
+ * The server queues the order and returns it within ~1s; we poll until ready.
+ * Resolves to { status: 'ready', order_id, amount, currency, key_id } or { status: 'Paid' }.
+ */
+export const createRazorpayOrder = async (registrationId) => {
+  let { data, error } = await supabase.rpc('create_workshop_razorpay_order', { p_registration_id: registrationId });
+  const startedAt = Date.now();
+  while (!error && data?.status === 'pending') {
+    if (Date.now() - startedAt > 20000) throw new Error('Payment gateway is taking too long. Please try again.');
+    await new Promise((r) => setTimeout(r, 400));
+    ({ data, error } = await supabase.rpc('get_workshop_razorpay_order', { p_registration_id: registrationId }));
+  }
   if (error) throw new Error(friendlyPaymentError(error.message));
-  return data; // { status: 'ACTIVE', link_url } | { status: 'Paid' }
+  return data;
 };
 
-/** Asks Cashfree (server-side) whether the registration is paid; returns the fresh registration. */
-export const checkPaymentStatus = async (registrationId) => {
-  const { error } = await supabase.rpc('verify_workshop_payment', { p_registration_id: registrationId });
+/** Step 3 — send the checkout response to the server for signature verification. */
+export const verifyRazorpayPayment = async (registrationId, response) => {
+  const { error } = await supabase.rpc('verify_workshop_razorpay_payment', {
+    p_registration_id: registrationId,
+    p_razorpay_order_id: response?.razorpay_order_id || '',
+    p_razorpay_payment_id: response?.razorpay_payment_id || '',
+    p_razorpay_signature: response?.razorpay_signature || ''
+  });
   if (error) throw new Error(friendlyPaymentError(error.message));
   return fetchRegistration(registrationId);
 };
 
-export const getCashfreeStatus = async () => {
+/** Recovery: ask Razorpay (server-side) whether the order was paid, e.g. if the tab closed before verification. */
+export const refreshPaymentStatus = async (registrationId) => {
+  const { error } = await supabase.rpc('refresh_workshop_razorpay_payment', { p_registration_id: registrationId });
+  if (error) throw new Error(friendlyPaymentError(error.message));
+  return fetchRegistration(registrationId);
+};
+
+export const getPaymentGatewayStatus = async () => {
   try {
-    const { data, error } = await supabase.rpc('get_cashfree_status');
+    const { data, error } = await supabase.rpc('get_payment_gateway_status');
     if (!error && data) return data;
   } catch (err) {
-    console.warn('Cashfree status error:', err);
+    console.warn('Payment gateway status error:', err);
   }
-  return { configured: false, env: null };
+  return { gateway: 'Razorpay', configured: false, mode: null };
 };
 
 export const exportRegistrationsToCSV = (registrations, filename = 'workshop-registrations.csv') => {

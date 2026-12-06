@@ -16,8 +16,8 @@ import {
   rejectPayment,
   deleteRegistration,
   exportRegistrationsToCSV,
-  getCashfreeStatus,
-  checkPaymentStatus,
+  getPaymentGatewayStatus,
+  refreshPaymentStatus,
   countSeatsTaken,
   formatINR
 } from '../../lib/workshopSessionStore';
@@ -37,7 +37,7 @@ export const AdminWorkshopSessionsManagement = () => {
   const [subTab, setSubTab] = useState('sessions'); // sessions | registrations | payment
   const [sessions, setSessions] = useState(getStoredSessions);
   const [registrations, setRegistrations] = useState(getStoredRegistrations);
-  const [gateway, setGateway] = useState({ configured: false, env: null, loading: true });
+  const [gateway, setGateway] = useState({ configured: false, mode: null, loading: true });
   const [checkingId, setCheckingId] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [msg, setMsg] = useState('');
@@ -60,7 +60,7 @@ export const AdminWorkshopSessionsManagement = () => {
 
   const refresh = async () => {
     setRefreshing(true);
-    const [s, r, g] = await Promise.all([syncSessionsFromCloud(), syncRegistrationsFromCloud(), getCashfreeStatus()]);
+    const [s, r, g] = await Promise.all([syncSessionsFromCloud(), syncRegistrationsFromCloud(), getPaymentGatewayStatus()]);
     setSessions(s);
     setRegistrations(r);
     setGateway({ ...g, loading: false });
@@ -148,13 +148,13 @@ export const AdminWorkshopSessionsManagement = () => {
     flash('Registration deleted.');
   };
 
-  /* ---------------- Cashfree ---------------- */
-  const handleCheckCashfree = async (r) => {
+  /* ---------------- Razorpay ---------------- */
+  const handleCheckPayment = async (r) => {
     setCheckingId(r.id);
     try {
-      const fresh = await checkPaymentStatus(r.id);
+      const fresh = await refreshPaymentStatus(r.id);
       if (viewing?.id === r.id && fresh) setViewing(fresh);
-      flash(fresh?.status === REGISTRATION_STATUS.PAID ? `Cashfree confirms payment for ${r.name}.` : `No payment received yet from ${r.name}.`);
+      flash(fresh?.status === REGISTRATION_STATUS.PAID ? `Razorpay confirms payment for ${r.name}.` : `No completed payment found yet for ${r.name}.`);
     } catch (err) {
       flash(err.message);
     } finally {
@@ -171,7 +171,7 @@ export const AdminWorkshopSessionsManagement = () => {
             <BookOpen className="w-5 h-5 text-blue-600" />
             Workshop Sessions
           </h2>
-          <p className="text-xs text-slate-500">Publish sessions with cost. Student payments are confirmed automatically by Cashfree.</p>
+          <p className="text-xs text-slate-500">Publish sessions with cost. Student payments are verified automatically through Razorpay.</p>
         </div>
         <button onClick={refresh} disabled={refreshing} className="btn-secondary text-xs py-2 px-4 cursor-pointer">
           <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
@@ -228,7 +228,7 @@ export const AdminWorkshopSessionsManagement = () => {
             <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>
-                Cashfree is not connected — students can register but cannot pay yet.{' '}
+                Razorpay is not connected — students can register but cannot pay yet.{' '}
                 <button onClick={() => setSubTab('payment')} className="font-bold underline cursor-pointer">See payment gateway</button>
               </span>
             </div>
@@ -361,8 +361,8 @@ export const AdminWorkshopSessionsManagement = () => {
                               <button onClick={() => handleReject(r)} className="px-2 py-1 rounded-lg bg-white border border-red-200 text-red-600 hover:bg-red-50 text-[11px] font-bold cursor-pointer">Reject</button>
                             </>
                           )}
-                          {(r.status === REGISTRATION_STATUS.PAYMENT_PENDING || r.status === REGISTRATION_STATUS.REJECTED) && r.paymentLinkId && (
-                            <button onClick={() => handleCheckCashfree(r)} disabled={checkingId === r.id} className="px-2 py-1 rounded-lg bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 text-[11px] font-bold cursor-pointer whitespace-nowrap disabled:opacity-60">
+                          {(r.status === REGISTRATION_STATUS.PAYMENT_PENDING || r.status === REGISTRATION_STATUS.REJECTED) && r.paymentOrderId && (
+                            <button onClick={() => handleCheckPayment(r)} disabled={checkingId === r.id} className="px-2 py-1 rounded-lg bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 text-[11px] font-bold cursor-pointer whitespace-nowrap disabled:opacity-60">
                               {checkingId === r.id ? 'Checking…' : 'Check Payment'}
                             </button>
                           )}
@@ -385,14 +385,14 @@ export const AdminWorkshopSessionsManagement = () => {
         <div className="max-w-xl p-6 rounded-2xl bg-white border border-slate-200 space-y-4">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <Wallet className="w-4 h-4 text-blue-600" />
-            Cashfree Payment Gateway
+            Razorpay Payment Gateway
           </h3>
           {gateway.loading ? (
             <p className="text-xs text-slate-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Checking…</p>
           ) : gateway.configured ? (
             <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2 font-semibold">
               <CheckCircle2 className="w-4 h-4" />
-              Connected ({gateway.env === 'production' ? 'LIVE — real payments' : 'Sandbox — test payments only'})
+              Connected ({gateway.mode === 'live' ? 'LIVE — real payments' : 'Test mode — no real money is charged'})
             </div>
           ) : (
             <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2 font-semibold">
@@ -401,10 +401,10 @@ export const AdminWorkshopSessionsManagement = () => {
             </div>
           )}
           <ul className="text-xs text-slate-600 space-y-1.5 list-disc pl-5">
-            <li>Each student gets their own Cashfree payment link for the exact session cost locked at registration.</li>
-            <li>When Cashfree reports the link as paid, the registration is marked <strong>Paid</strong> automatically and the student sees "Payment done — Registered successfully".</li>
-            <li>Use <strong>Check Payment</strong> on a pending registration to re-check with Cashfree at any time.</li>
-            <li>For security, the Cashfree API keys are stored in the database vault and are not editable from this page (see <code>supabase/cashfree_workshop_payments.sql</code>).</li>
+            <li>Each payment uses a Razorpay order created server-side for the exact session cost locked at registration.</li>
+            <li>After checkout, the payment signature is verified server-side; only then is the registration marked <strong>Paid</strong> and the student sees "Payment done — Registered successfully".</li>
+            <li>Use <strong>Check Payment</strong> on a pending registration to recover a payment whose verification did not complete (e.g. the student closed the tab).</li>
+            <li>For security, the Razorpay KEY_SECRET is stored in the database vault and is not editable from this page (see <code>supabase/razorpay_workshop_payments.sql</code>).</li>
           </ul>
         </div>
       )}
@@ -503,7 +503,8 @@ export const AdminWorkshopSessionsManagement = () => {
                 ['Amount', formatINR(viewing.amount)],
                 ['Status', viewing.status],
                 ['Payment Gateway', viewing.paymentGateway || '—'],
-                ['Cashfree Link Status', viewing.gatewayStatus || '—'],
+                ['Razorpay Order', viewing.paymentOrderId || '—'],
+                ['Order Status', viewing.gatewayStatus || '—'],
                 ['Payment Reference', viewing.utr || '—'],
                 ['Locked At', fmtDateTime(viewing.lockedAt)],
                 ['Verified At', fmtDateTime(viewing.verifiedAt)],
