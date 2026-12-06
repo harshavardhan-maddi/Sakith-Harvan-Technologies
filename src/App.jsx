@@ -36,11 +36,60 @@ const StaffPortalModal = React.lazy(() =>
   import('./components/StaffPortalModal').then((m) => ({ default: m.StaffPortalModal }))
 );
 
+const TAB_PATHS = {
+  home: '/',
+  internships: '/internships',
+  coc: '/course-of-career',
+  hackathons: '/hackathons',
+  workshop: '/workshops',
+  services: '/services',
+  solutions: '/solutions',
+  about: '/about',
+  faqs: '/faqs'
+};
+const TAB_TITLES = {
+  internships: 'Internships',
+  coc: 'Course of Career',
+  hackathons: 'Hackathons',
+  workshop: 'Workshops',
+  services: 'Services',
+  solutions: 'Solutions',
+  about: 'About',
+  faqs: 'FAQs'
+};
+const DEFAULT_TITLE = 'Sakith Harvan Technologies | Enterprise Software & Digital Solutions';
+
+const tabFromPath = (pathname) => {
+  const clean = (pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
+  const match = Object.entries(TAB_PATHS).find(([, path]) => path === clean);
+  return match ? match[0] : 'home';
+};
+
 export default function App() {
   const [showSplash, setShowSplash] = useState(() => {
     return !sessionStorage.getItem('sh_intro_seen');
   });
-  const [activeTab, setActiveTab] = useState('home');
+  const [activeTab, setActiveTab] = useState(() => tabFromPath(window.location.pathname));
+
+  const isFirstUrlSync = React.useRef(true);
+
+  // Keep the URL in sync with the open page, e.g. /workshops, /internships.
+  React.useEffect(() => {
+    const path = TAB_PATHS[activeTab] || '/';
+    if (window.location.pathname !== path) {
+      // First render (e.g. an unknown link) replaces the entry instead of adding a history step.
+      const method = isFirstUrlSync.current ? 'replaceState' : 'pushState';
+      window.history[method]({ tab: activeTab }, '', path + window.location.search);
+    }
+    isFirstUrlSync.current = false;
+    document.title = activeTab === 'home' ? DEFAULT_TITLE : `${TAB_TITLES[activeTab]} | Sakith Harvan Technologies`;
+  }, [activeTab]);
+
+  React.useEffect(() => {
+    const onPopState = () => setActiveTab(tabFromPath(window.location.pathname));
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
   const [isConsultationModalOpen, setIsConsultationModalOpen] = useState(false);
   const [isRequirementModalOpen, setIsRequirementModalOpen] = useState(false);
   const [requirementInitialProduct, setRequirementInitialProduct] = useState('');
