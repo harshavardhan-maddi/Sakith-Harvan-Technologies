@@ -37,9 +37,12 @@ const StaffPortalModal = React.lazy(() =>
 
 export default function App() {
   const [showSplash, setShowSplash] = useState(() => {
+    if (new URLSearchParams(window.location.search).has('workshop_payment')) return false; // returning from payment
     return !sessionStorage.getItem('sh_intro_seen');
   });
-  const [activeTab, setActiveTab] = useState('home');
+  const [activeTab, setActiveTab] = useState(() =>
+    new URLSearchParams(window.location.search).has('workshop_payment') ? 'workshop' : 'home'
+  );
   const [isConsultationModalOpen, setIsConsultationModalOpen] = useState(false);
   const [isRequirementModalOpen, setIsRequirementModalOpen] = useState(false);
   const [requirementInitialProduct, setRequirementInitialProduct] = useState('');

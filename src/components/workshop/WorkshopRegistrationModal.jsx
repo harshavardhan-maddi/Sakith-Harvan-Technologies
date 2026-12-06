@@ -1,22 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   X, User, Mail, Phone, School, Layers, Hash, Lock, ShieldCheck, ArrowRight, ArrowLeft,
-  CheckCircle2, Copy, Check, AlertCircle, Smartphone, Clock, IndianRupee, Loader2
+  CheckCircle2, Copy, Check, AlertCircle, Clock, IndianRupee, Loader2, CreditCard, RefreshCw, ExternalLink
 } from 'lucide-react';
 import {
   REGISTRATION_STATUS,
   isValidEmail,
   isValidMobile,
-  isValidUtr,
   formatINR,
-  getPaymentSettings,
-  syncPaymentSettingsFromCloud,
-  buildUpiLink,
   checkDuplicateRegistration,
   createLockedRegistration,
-  submitPaymentReference,
-  WORKSHOP_EVENTS
+  createPaymentLink,
+  checkPaymentStatus
 } from '../../lib/workshopSessionStore';
+
+const POLL_INTERVAL_MS = 5000;
+const POLL_TIMEOUT_MS = 20 * 60 * 1000;
 
 const EMPTY_FORM = { name: '', email: '', mobile: '', college: '', section: '', rollNumber: '' };
 
@@ -50,20 +49,69 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [utr, setUtr] = useState('');
-  const [settings, setSettings] = useState(getPaymentSettings);
   const [copied, setCopied] = useState('');
+  const [paymentLinkUrl, setPaymentLinkUrl] = useState('');
+  const [awaitingPayment, setAwaitingPayment] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [statusNote, setStatusNote] = useState('');
+  const pollStartedAt = useRef(0);
 
   const sessionName = registration?.sessionName || session?.name;
   const sessionDuration = registration?.sessionDuration || session?.duration;
   const amount = registration ? registration.amount : Number(session?.cost) || 0;
 
+  // Ask Cashfree (server-side) whether this registration is paid.
+  const runPaymentCheck = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!registration?.id) return;
+      if (!silent) {
+        setChecking(true);
+        setErrorMsg('');
+        setStatusNote('');
+      }
+      try {
+        const fresh = await checkPaymentStatus(registration.id);
+        if (fresh) setRegistration(fresh);
+        if (fresh?.status === REGISTRATION_STATUS.PAID) {
+          setAwaitingPayment(false);
+          setStep(4);
+        } else if (!silent) {
+          setStatusNote('Payment not received yet. If you just paid, wait a few seconds and check again.');
+        }
+      } catch (err) {
+        if (!silent) setErrorMsg(err.message);
+      } finally {
+        if (!silent) setChecking(false);
+      }
+    },
+    [registration?.id]
+  );
+
+  // On opening the payment step for an existing registration (e.g. returning from Cashfree), check right away.
   useEffect(() => {
-    syncPaymentSettingsFromCloud().then(setSettings);
-    const onSettings = () => setSettings(getPaymentSettings());
-    window.addEventListener(WORKSHOP_EVENTS.SETTINGS, onSettings);
-    return () => window.removeEventListener(WORKSHOP_EVENTS.SETTINGS, onSettings);
+    if (step === 3 && existingRegistration?.id) runPaymentCheck({ silent: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // While the student is paying in the Cashfree tab, poll and re-check when they come back to this tab.
+  useEffect(() => {
+    if (!awaitingPayment || step !== 3) return undefined;
+    const timer = setInterval(() => {
+      if (Date.now() - pollStartedAt.current > POLL_TIMEOUT_MS) {
+        setAwaitingPayment(false);
+        return;
+      }
+      runPaymentCheck({ silent: true });
+    }, POLL_INTERVAL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') runPaymentCheck({ silent: true });
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [awaitingPayment, step, runPaymentCheck]);
 
   const handleChange = (key, value) => {
     setForm((f) => ({ ...f, [key]: value }));
@@ -114,22 +162,35 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
     }
   };
 
-  const handleSubmitPayment = async (ev) => {
-    ev.preventDefault();
+  const handlePayNow = async () => {
     setErrorMsg('');
-    if (!isValidUtr(utr)) {
-      setErrorMsg('Enter a valid UTR / transaction reference (letters and digits only, 6–30 characters).');
-      return;
-    }
+    setStatusNote('');
+    // Open the tab synchronously (inside the click) so popup blockers allow it; point it at Cashfree once the link is ready.
+    const payWindow = window.open('', '_blank');
     setBusy(true);
-    const updated = await submitPaymentReference(registration.id, utr);
-    setBusy(false);
-    if (!updated) {
-      setErrorMsg('Could not save your payment reference. Please try again.');
-      return;
+    try {
+      const result = await createPaymentLink(registration.id);
+      if (result?.status === 'Paid') {
+        payWindow?.close();
+        await runPaymentCheck({ silent: true });
+        return;
+      }
+      if (!result?.link_url) throw new Error('Payment gateway did not return a payment link. Please try again.');
+      setPaymentLinkUrl(result.link_url);
+      if (payWindow) {
+        payWindow.location.href = result.link_url;
+      } else {
+        window.location.href = result.link_url; // popup blocked: go to Cashfree in this tab, it returns here after payment
+        return;
+      }
+      pollStartedAt.current = Date.now();
+      setAwaitingPayment(true);
+    } catch (err) {
+      payWindow?.close();
+      setErrorMsg(err.message);
+    } finally {
+      setBusy(false);
     }
-    setRegistration(updated);
-    setStep(4);
   };
 
   const copy = (text, key) => {
@@ -138,9 +199,6 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
     setTimeout(() => setCopied(''), 1500);
   };
 
-  const upiLink = settings.upiId
-    ? buildUpiLink({ upiId: settings.upiId, payeeName: settings.payeeName, amount, note: `${registration?.id || ''} Workshop` })
-    : '';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
@@ -294,12 +352,10 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
               </div>
             </div>
 
-            {registration.status === REGISTRATION_STATUS.REJECTED && (
+            {registration.status === REGISTRATION_STATUS.REJECTED && registration.adminNote && (
               <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>
-                  <strong>Previous payment was not verified.</strong> {registration.adminNote}
-                </span>
+                <span>{registration.adminNote}</span>
               </div>
             )}
 
@@ -312,56 +368,47 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
                 </span>
               </div>
 
-              {settings.upiId ? (
-                <>
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white border border-slate-200">
-                    <div className="min-w-0">
-                      <p className="text-[11px] text-slate-500 font-semibold">Pay to UPI ID ({settings.payeeName})</p>
-                      <p className="text-sm font-mono font-bold text-slate-900 break-all">{settings.upiId}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => copy(settings.upiId, 'upi')}
-                      className="shrink-0 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      {copied === 'upi' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                      {copied === 'upi' ? 'Copied' : 'Copy'}
-                    </button>
-                  </div>
-                  <a href={upiLink} className="btn-primary w-full text-xs py-3 justify-center">
-                    <Smartphone className="w-4 h-4" />
-                    <span>Pay {formatINR(amount)} with a UPI App</span>
-                  </a>
-                  <p className="text-[11px] text-slate-500 leading-relaxed">{settings.instructions}</p>
-                </>
-              ) : (
-                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">
-                  Payment details have not been published yet. Your registration is saved — please come back later with your
-                  Registration ID and mobile number to complete payment.
-                </p>
-              )}
+              <button
+                type="button"
+                onClick={handlePayNow}
+                disabled={busy}
+                className="btn-primary w-full text-xs py-3 justify-center cursor-pointer disabled:opacity-60"
+              >
+                {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CreditCard className="w-4 h-4" />}
+                <span>{awaitingPayment ? 'Open Payment Page Again' : `Pay ${formatINR(amount)} Securely`}</span>
+              </button>
+              <p className="text-[11px] text-slate-500 leading-relaxed flex items-start gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-px" />
+                <span>Payments are processed by Cashfree (UPI, cards, net banking, wallets). The payment page opens in a new tab.</span>
+              </p>
             </div>
 
-            {settings.upiId && (
-              <form onSubmit={handleSubmitPayment} className="space-y-3">
-                <label htmlFor="ws-utr" className="block text-xs font-semibold text-slate-700">
-                  UTR / Transaction Reference Number *
-                </label>
-                <input
-                  id="ws-utr"
-                  type="text"
-                  value={utr}
-                  onChange={(e) => setUtr(e.target.value.replace(/\s/g, ''))}
-                  className="form-input text-xs font-mono"
-                  placeholder="e.g. 412345678901"
-                  maxLength={30}
-                />
-                <button type="submit" disabled={busy || !utr} className="btn-cyan w-full text-xs py-3 font-semibold cursor-pointer disabled:opacity-50">
-                  {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-                  <span>I Have Paid — Submit for Verification</span>
-                </button>
-              </form>
+            {awaitingPayment && (
+              <div className="p-4 rounded-2xl border border-slate-200 bg-slate-50 text-xs text-slate-700 space-y-3">
+                <div className="flex items-center gap-2 font-semibold">
+                  <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                  <span>Waiting for payment confirmation… Complete the payment in the Cashfree tab.</span>
+                </div>
+                {paymentLinkUrl && (
+                  <a href={paymentLinkUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-blue-600 font-semibold hover:underline">
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Payment tab didn't open? Click here
+                  </a>
+                )}
+              </div>
             )}
+
+            {statusNote && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">{statusNote}</p>}
+
+            <button
+              type="button"
+              onClick={() => runPaymentCheck()}
+              disabled={checking}
+              className="btn-secondary w-full text-xs py-3 cursor-pointer disabled:opacity-60"
+            >
+              {checking ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+              <span>I've Completed the Payment — Check Status</span>
+            </button>
           </div>
         )}
 
@@ -377,11 +424,15 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
             </div>
             <div className="space-y-1">
               <h4 className="text-xl font-bold text-slate-900">
-                {registration.status === REGISTRATION_STATUS.PAID ? 'Registration Confirmed!' : 'Payment Submitted for Verification'}
+                {registration.status === REGISTRATION_STATUS.PAID
+                  ? registration.amount > 0
+                    ? 'Payment Done — Registered Successfully!'
+                    : 'Registered Successfully!'
+                  : 'Payment Submitted for Verification'}
               </h4>
               <p className="text-xs text-slate-500">
                 {registration.status === REGISTRATION_STATUS.PAID
-                  ? 'Your seat is confirmed. See you at the workshop!'
+                  ? `Your payment of ${formatINR(registration.amount)} is received and your seat for ${registration.sessionName} is confirmed. See you at the workshop!`
                   : 'Our team will verify your payment shortly. You can check the status anytime with your Registration ID.'}
               </p>
             </div>
@@ -391,7 +442,7 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
                 ['Name', registration.name],
                 ['Roll Number', registration.rollNumber],
                 ['Amount', registration.amount > 0 ? formatINR(registration.amount) : 'Free'],
-                ...(registration.utr ? [['UTR', registration.utr]] : []),
+                ...(registration.utr ? [['Payment Reference', registration.utr]] : []),
                 ['Status', registration.status]
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4 px-4 py-2.5">

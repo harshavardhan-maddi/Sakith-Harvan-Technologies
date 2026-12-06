@@ -16,9 +16,8 @@ import {
   rejectPayment,
   deleteRegistration,
   exportRegistrationsToCSV,
-  getPaymentSettings,
-  syncPaymentSettingsFromCloud,
-  savePaymentSettings,
+  getCashfreeStatus,
+  checkPaymentStatus,
   countSeatsTaken,
   formatINR
 } from '../../lib/workshopSessionStore';
@@ -38,7 +37,8 @@ export const AdminWorkshopSessionsManagement = () => {
   const [subTab, setSubTab] = useState('sessions'); // sessions | registrations | payment
   const [sessions, setSessions] = useState(getStoredSessions);
   const [registrations, setRegistrations] = useState(getStoredRegistrations);
-  const [settings, setSettings] = useState(getPaymentSettings);
+  const [gateway, setGateway] = useState({ configured: false, env: null, loading: true });
+  const [checkingId, setCheckingId] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [msg, setMsg] = useState('');
 
@@ -60,10 +60,10 @@ export const AdminWorkshopSessionsManagement = () => {
 
   const refresh = async () => {
     setRefreshing(true);
-    const [s, r, p] = await Promise.all([syncSessionsFromCloud(), syncRegistrationsFromCloud(), syncPaymentSettingsFromCloud()]);
+    const [s, r, g] = await Promise.all([syncSessionsFromCloud(), syncRegistrationsFromCloud(), getCashfreeStatus()]);
     setSessions(s);
     setRegistrations(r);
-    setSettings(p);
+    setGateway({ ...g, loading: false });
     setRefreshing(false);
   };
 
@@ -127,14 +127,14 @@ export const AdminWorkshopSessionsManagement = () => {
   });
 
   const handleVerify = async (r) => {
-    if (!window.confirm(`Mark payment of ${formatINR(r.amount)} by ${r.name} (UTR ${r.utr}) as verified?`)) return;
+    if (!window.confirm(`Mark payment of ${formatINR(r.amount)} by ${r.name} as received?`)) return;
     const u = await verifyPayment(r.id);
     if (viewing?.id === r.id) setViewing(u);
     flash(`Payment verified for ${r.name}.`);
   };
 
   const handleReject = async (r) => {
-    const note = window.prompt('Reason for rejecting this payment (shown to the student):', 'UTR not found in our account statement. Please re-check and resubmit.');
+    const note = window.prompt('Reason (shown to the student):', 'Payment could not be verified. Please pay again.');
     if (note === null) return;
     const u = await rejectPayment(r.id, note.trim());
     if (viewing?.id === r.id) setViewing(u);
@@ -148,18 +148,18 @@ export const AdminWorkshopSessionsManagement = () => {
     flash('Registration deleted.');
   };
 
-  /* ---------------- Payment settings ---------------- */
-  const handleSaveSettings = async (e) => {
-    e.preventDefault();
-    if (settings.upiId && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(settings.upiId.trim())) {
-      flash('That UPI ID does not look valid (expected format: name@bank).');
-      return;
+  /* ---------------- Cashfree ---------------- */
+  const handleCheckCashfree = async (r) => {
+    setCheckingId(r.id);
+    try {
+      const fresh = await checkPaymentStatus(r.id);
+      if (viewing?.id === r.id && fresh) setViewing(fresh);
+      flash(fresh?.status === REGISTRATION_STATUS.PAID ? `Cashfree confirms payment for ${r.name}.` : `No payment received yet from ${r.name}.`);
+    } catch (err) {
+      flash(err.message);
+    } finally {
+      setCheckingId('');
     }
-    setSaving(true);
-    const saved = await savePaymentSettings(settings);
-    setSettings(saved);
-    setSaving(false);
-    flash('Payment settings saved.');
   };
 
   return (
@@ -171,7 +171,7 @@ export const AdminWorkshopSessionsManagement = () => {
             <BookOpen className="w-5 h-5 text-blue-600" />
             Workshop Sessions
           </h2>
-          <p className="text-xs text-slate-500">Publish sessions with cost, then verify student payments.</p>
+          <p className="text-xs text-slate-500">Publish sessions with cost. Student payments are confirmed automatically by Cashfree.</p>
         </div>
         <button onClick={refresh} disabled={refreshing} className="btn-secondary text-xs py-2 px-4 cursor-pointer">
           <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
@@ -209,7 +209,7 @@ export const AdminWorkshopSessionsManagement = () => {
         {[
           { id: 'sessions', label: `Sessions (${sessions.length})` },
           { id: 'registrations', label: `Registrations (${registrations.length})${stats.toVerify ? ` · ${stats.toVerify} to verify` : ''}` },
-          { id: 'payment', label: 'Payment Settings' }
+          { id: 'payment', label: 'Payment Gateway' }
         ].map((t) => (
           <button
             key={t.id}
@@ -224,12 +224,12 @@ export const AdminWorkshopSessionsManagement = () => {
       {/* ============ SESSIONS ============ */}
       {subTab === 'sessions' && (
         <div className="space-y-4">
-          {!settings.upiId && (
+          {!gateway.loading && !gateway.configured && (
             <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>
-                No UPI ID set — students can register but cannot pay yet.{' '}
-                <button onClick={() => setSubTab('payment')} className="font-bold underline cursor-pointer">Set payment details</button>
+                Cashfree is not connected — students can register but cannot pay yet.{' '}
+                <button onClick={() => setSubTab('payment')} className="font-bold underline cursor-pointer">See payment gateway</button>
               </span>
             </div>
           )}
@@ -303,7 +303,7 @@ export const AdminWorkshopSessionsManagement = () => {
           <div className="flex flex-col lg:flex-row gap-3">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, roll no, mobile, email, UTR, ID…" className="form-input pl-9 text-xs py-2" />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, roll no, mobile, email, payment ref, ID…" className="form-input pl-9 text-xs py-2" />
             </div>
             <select value={sessionFilter} onChange={(e) => setSessionFilter(e.target.value)} className="form-select text-xs py-2 lg:w-56">
               <option value="All">All sessions</option>
@@ -330,7 +330,7 @@ export const AdminWorkshopSessionsManagement = () => {
                     <th className="py-3 px-4">College / Section / Roll</th>
                     <th className="py-3 px-4">Session</th>
                     <th className="py-3 px-4">Amount</th>
-                    <th className="py-3 px-4">UTR</th>
+                    <th className="py-3 px-4">Payment Ref.</th>
                     <th className="py-3 px-4">Status</th>
                     <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
@@ -361,6 +361,11 @@ export const AdminWorkshopSessionsManagement = () => {
                               <button onClick={() => handleReject(r)} className="px-2 py-1 rounded-lg bg-white border border-red-200 text-red-600 hover:bg-red-50 text-[11px] font-bold cursor-pointer">Reject</button>
                             </>
                           )}
+                          {(r.status === REGISTRATION_STATUS.PAYMENT_PENDING || r.status === REGISTRATION_STATUS.REJECTED) && r.paymentLinkId && (
+                            <button onClick={() => handleCheckCashfree(r)} disabled={checkingId === r.id} className="px-2 py-1 rounded-lg bg-white border border-blue-200 text-blue-700 hover:bg-blue-50 text-[11px] font-bold cursor-pointer whitespace-nowrap disabled:opacity-60">
+                              {checkingId === r.id ? 'Checking…' : 'Check Payment'}
+                            </button>
+                          )}
                           {r.status === REGISTRATION_STATUS.PAID && Number(r.amount) > 0 && (
                             <button onClick={() => handleReject(r)} className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-red-600 text-[11px] font-semibold cursor-pointer">Revoke</button>
                           )}
@@ -375,33 +380,33 @@ export const AdminWorkshopSessionsManagement = () => {
         </div>
       )}
 
-      {/* ============ PAYMENT SETTINGS ============ */}
+      {/* ============ PAYMENT GATEWAY ============ */}
       {subTab === 'payment' && (
-        <form onSubmit={handleSaveSettings} className="max-w-xl p-6 rounded-2xl bg-white border border-slate-200 space-y-4">
+        <div className="max-w-xl p-6 rounded-2xl bg-white border border-slate-200 space-y-4">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <Wallet className="w-4 h-4 text-blue-600" />
-            UPI Payment Details
+            Cashfree Payment Gateway
           </h3>
-          <p className="text-xs text-slate-500">
-            Students pay the session cost to this UPI ID and submit their UTR number. Verify each UTR against your bank / UPI app statement before marking it paid.
-          </p>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">UPI ID *</label>
-            <input value={settings.upiId} onChange={(e) => setSettings((s) => ({ ...s, upiId: e.target.value }))} className="form-input text-xs font-mono" placeholder="yourbusiness@okhdfcbank" />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Payee Name</label>
-            <input value={settings.payeeName} onChange={(e) => setSettings((s) => ({ ...s, payeeName: e.target.value }))} className="form-input text-xs" />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Instructions shown to students</label>
-            <textarea rows={3} value={settings.instructions} onChange={(e) => setSettings((s) => ({ ...s, instructions: e.target.value }))} className="form-input text-xs" />
-          </div>
-          <button type="submit" disabled={saving} className="btn-primary text-xs py-2.5 px-5 cursor-pointer">
-            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-            <span>Save Payment Settings</span>
-          </button>
-        </form>
+          {gateway.loading ? (
+            <p className="text-xs text-slate-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Checking…</p>
+          ) : gateway.configured ? (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center gap-2 font-semibold">
+              <CheckCircle2 className="w-4 h-4" />
+              Connected ({gateway.env === 'production' ? 'LIVE — real payments' : 'Sandbox — test payments only'})
+            </div>
+          ) : (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2 font-semibold">
+              <AlertCircle className="w-4 h-4" />
+              Not connected — students cannot pay yet.
+            </div>
+          )}
+          <ul className="text-xs text-slate-600 space-y-1.5 list-disc pl-5">
+            <li>Each student gets their own Cashfree payment link for the exact session cost locked at registration.</li>
+            <li>When Cashfree reports the link as paid, the registration is marked <strong>Paid</strong> automatically and the student sees "Payment done — Registered successfully".</li>
+            <li>Use <strong>Check Payment</strong> on a pending registration to re-check with Cashfree at any time.</li>
+            <li>For security, the Cashfree API keys are stored in the database vault and are not editable from this page (see <code>supabase/cashfree_workshop_payments.sql</code>).</li>
+          </ul>
+        </div>
       )}
 
       {/* ============ SESSION EDITOR MODAL ============ */}
@@ -497,9 +502,10 @@ export const AdminWorkshopSessionsManagement = () => {
                 ['Roll Number', viewing.rollNumber],
                 ['Amount', formatINR(viewing.amount)],
                 ['Status', viewing.status],
-                ['UTR', viewing.utr || '—'],
+                ['Payment Gateway', viewing.paymentGateway || '—'],
+                ['Cashfree Link Status', viewing.gatewayStatus || '—'],
+                ['Payment Reference', viewing.utr || '—'],
                 ['Locked At', fmtDateTime(viewing.lockedAt)],
-                ['Payment Submitted', fmtDateTime(viewing.paymentSubmittedAt)],
                 ['Verified At', fmtDateTime(viewing.verifiedAt)],
                 ...(viewing.adminNote ? [['Admin Note', viewing.adminNote]] : [])
               ].map(([k, v]) => (

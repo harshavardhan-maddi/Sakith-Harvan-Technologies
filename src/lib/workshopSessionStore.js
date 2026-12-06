@@ -1,38 +1,34 @@
 // Workshop Sessions Store
 // Admin publishes paid workshop sessions (name, duration, cost).
 // Students register (details are LOCKED after confirmation), then pay the
-// admin-defined amount via UPI and submit their transaction reference (UTR).
-// Admin verifies the payment from the Admin Portal.
+// admin-defined amount through a Cashfree payment link created for their
+// registration. Payment status is confirmed with Cashfree server-side
+// (Postgres functions in supabase/cashfree_workshop_payments.sql) — the
+// Cashfree secret key never reaches the browser.
 //
-// Persistence: localStorage cache + Supabase sync (tables in supabase/schema.sql).
-// If the Supabase tables are missing/unreachable, everything still works locally.
+// Persistence: localStorage cache + Supabase sync.
 
 import { supabase } from './supabaseClient';
 
 const KEYS = {
   SESSIONS: 'sh_workshop_sessions',
-  REGISTRATIONS: 'sh_workshop_registrations',
-  SETTINGS: 'sh_workshop_payment_settings'
+  REGISTRATIONS: 'sh_workshop_registrations'
 };
 
 export const WORKSHOP_EVENTS = {
   SESSIONS: 'sh_workshop_sessions_updated',
-  REGISTRATIONS: 'sh_workshop_registrations_updated',
-  SETTINGS: 'sh_workshop_settings_updated'
+  REGISTRATIONS: 'sh_workshop_registrations_updated'
 };
 
 export const REGISTRATION_STATUS = {
-  PAYMENT_PENDING: 'Payment Pending',   // details locked, not paid yet
-  PAYMENT_SUBMITTED: 'Payment Submitted', // student submitted UTR, awaiting admin verification
-  PAID: 'Paid',                          // admin verified
-  REJECTED: 'Payment Rejected'           // admin rejected UTR, student can resubmit
+  PAYMENT_PENDING: 'Payment Pending',     // details locked, not paid yet
+  PAYMENT_SUBMITTED: 'Payment Submitted', // legacy (manual UPI flow) — awaiting admin verification
+  PAID: 'Paid',                           // confirmed by Cashfree (or by admin)
+  REJECTED: 'Payment Rejected'            // revoked/rejected by admin, student can pay again
 };
 
-export const DEFAULT_PAYMENT_SETTINGS = {
-  upiId: '',
-  payeeName: 'Sakith Harvan Technologies',
-  instructions: 'Pay the exact amount shown using any UPI app (GPay, PhonePe, Paytm, BHIM). After paying, enter the 12-digit UTR / transaction reference number below.'
-};
+// Query param used as the Cashfree return URL so the site can confirm payment on return.
+export const PAYMENT_RETURN_PARAM = 'workshop_payment';
 
 /* ------------------------------------------------------------------ */
 /* Validation helpers                                                  */
@@ -41,7 +37,6 @@ export const isValidEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test((v || ''
 // Accepts 10-digit Indian mobiles, optionally prefixed with +91 / 91 / 0.
 export const normalizeMobile = (v) => (v || '').replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '');
 export const isValidMobile = (v) => /^[6-9]\d{9}$/.test(normalizeMobile(v));
-export const isValidUtr = (v) => /^[A-Za-z0-9]{6,30}$/.test((v || '').trim());
 
 export const formatINR = (amount) => {
   const n = Number(amount) || 0;
@@ -117,28 +112,35 @@ const rowToSession = (r) => ({
   updatedAt: r.updated_at || r.created_at
 });
 
-const registrationToRow = (g) => ({
-  id: g.id,
-  session_id: g.sessionId,
-  session_name: g.sessionName,
-  session_duration: g.sessionDuration,
-  amount: Number(g.amount) || 0,
-  name: g.name,
-  email: g.email,
-  mobile: g.mobile,
-  college: g.college,
-  section: g.section,
-  roll_number: g.rollNumber,
-  locked: !!g.locked,
-  locked_at: g.lockedAt,
-  status: g.status,
-  utr: g.utr || null,
-  payment_submitted_at: g.paymentSubmittedAt || null,
-  verified_at: g.verifiedAt || null,
-  admin_note: g.adminNote || null,
-  created_at: g.createdAt,
-  updated_at: g.updatedAt
-});
+const REGISTRATION_FIELD_MAP = {
+  id: 'id',
+  sessionId: 'session_id',
+  sessionName: 'session_name',
+  sessionDuration: 'session_duration',
+  amount: 'amount',
+  name: 'name',
+  email: 'email',
+  mobile: 'mobile',
+  college: 'college',
+  section: 'section',
+  rollNumber: 'roll_number',
+  locked: 'locked',
+  lockedAt: 'locked_at',
+  status: 'status',
+  utr: 'utr',
+  paymentSubmittedAt: 'payment_submitted_at',
+  verifiedAt: 'verified_at',
+  adminNote: 'admin_note',
+  createdAt: 'created_at',
+  updatedAt: 'updated_at'
+};
+
+const registrationToRow = (g) =>
+  Object.fromEntries(
+    Object.entries(REGISTRATION_FIELD_MAP)
+      .filter(([k]) => g[k] !== undefined)
+      .map(([k, col]) => [col, g[k] === '' ? null : g[k]])
+  );
 
 const rowToRegistration = (r) => ({
   id: r.id,
@@ -159,6 +161,9 @@ const rowToRegistration = (r) => ({
   paymentSubmittedAt: r.payment_submitted_at,
   verifiedAt: r.verified_at,
   adminNote: r.admin_note || '',
+  paymentGateway: r.payment_gateway || '',
+  paymentLinkId: r.payment_link_id || '',
+  gatewayStatus: r.gateway_status || '',
   createdAt: r.created_at,
   updatedAt: r.updated_at || r.created_at
 });
@@ -235,61 +240,6 @@ export const deleteSession = async (id) => {
 };
 
 /* ------------------------------------------------------------------ */
-/* PAYMENT SETTINGS (admin-managed)                                    */
-/* ------------------------------------------------------------------ */
-export const getPaymentSettings = () => ({ ...DEFAULT_PAYMENT_SETTINGS, ...readLocal(KEYS.SETTINGS, {}) });
-
-export const syncPaymentSettingsFromCloud = async () => {
-  try {
-    const { data, error } = await supabase
-      .from('workshop_payment_settings')
-      .select('*')
-      .eq('id', 'default')
-      .maybeSingle();
-    if (!error && data) {
-      const settings = {
-        upiId: data.upi_id || '',
-        payeeName: data.payee_name || DEFAULT_PAYMENT_SETTINGS.payeeName,
-        instructions: data.instructions || DEFAULT_PAYMENT_SETTINGS.instructions
-      };
-      writeLocal(KEYS.SETTINGS, settings, WORKSHOP_EVENTS.SETTINGS);
-      return settings;
-    }
-  } catch (err) {
-    console.warn('Supabase payment settings fetch error:', err);
-  }
-  return getPaymentSettings();
-};
-
-export const savePaymentSettings = async (settings) => {
-  const clean = {
-    upiId: (settings.upiId || '').trim(),
-    payeeName: (settings.payeeName || '').trim(),
-    instructions: (settings.instructions || '').trim()
-  };
-  writeLocal(KEYS.SETTINGS, clean, WORKSHOP_EVENTS.SETTINGS);
-  await cloudUpsert('workshop_payment_settings', {
-    id: 'default',
-    upi_id: clean.upiId,
-    payee_name: clean.payeeName,
-    instructions: clean.instructions,
-    updated_at: new Date().toISOString()
-  });
-  return clean;
-};
-
-export const buildUpiLink = ({ upiId, payeeName, amount, note }) => {
-  const params = new URLSearchParams({
-    pa: upiId,
-    pn: payeeName || 'Sakith Harvan Technologies',
-    am: Number(amount).toFixed(2),
-    cu: 'INR',
-    tn: (note || 'Workshop Fee').slice(0, 50)
-  });
-  return `upi://pay?${params.toString()}`;
-};
-
-/* ------------------------------------------------------------------ */
 /* REGISTRATIONS (student-created, locked after confirmation)          */
 /* ------------------------------------------------------------------ */
 export const getStoredRegistrations = () => {
@@ -312,6 +262,21 @@ export const syncRegistrationsFromCloud = async () => {
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   saveRegistrationsLocal(merged);
   return merged;
+};
+
+// Fetch one registration fresh from the cloud (falls back to local cache).
+export const fetchRegistration = async (id) => {
+  try {
+    const { data, error } = await supabase.from('workshop_registrations').select('*').eq('id', id).maybeSingle();
+    if (!error && data) {
+      const reg = rowToRegistration(data);
+      upsertRegistrationLocal(reg);
+      return reg;
+    }
+  } catch (err) {
+    console.warn('Supabase registration fetch error:', err);
+  }
+  return getStoredRegistrations().find((r) => r.id === id) || null;
 };
 
 // Every locked registration holds a seat.
@@ -354,6 +319,7 @@ const generateRegistrationId = () => {
  */
 export const createLockedRegistration = async (session, details) => {
   const now = new Date().toISOString();
+  const isFree = !(Number(session.cost) > 0);
   const registration = {
     id: generateRegistrationId(),
     sessionId: session.id,
@@ -368,10 +334,10 @@ export const createLockedRegistration = async (session, details) => {
     rollNumber: details.rollNumber.trim().toUpperCase(),
     locked: true,
     lockedAt: now,
-    status: Number(session.cost) > 0 ? REGISTRATION_STATUS.PAYMENT_PENDING : REGISTRATION_STATUS.PAID,
+    status: isFree ? REGISTRATION_STATUS.PAID : REGISTRATION_STATUS.PAYMENT_PENDING,
     utr: '',
     paymentSubmittedAt: null,
-    verifiedAt: Number(session.cost) > 0 ? null : now,
+    verifiedAt: isFree ? now : null,
     adminNote: '',
     createdAt: now,
     updatedAt: now
@@ -383,47 +349,37 @@ export const createLockedRegistration = async (session, details) => {
 
 // Look up a registration (for resuming payment) by ID + mobile number.
 export const findRegistration = async (registrationId, mobile) => {
-  const id = (registrationId || '').trim().toUpperCase();
-  const m = normalizeMobile(mobile);
-  let found = getStoredRegistrations().find((r) => r.id.toUpperCase() === id);
-  try {
-    const { data, error } = await supabase.from('workshop_registrations').select('*').eq('id', id).maybeSingle();
-    if (!error && data) {
-      found = rowToRegistration(data);
-      upsertRegistrationLocal(found);
-    }
-  } catch (err) {
-    console.warn('Supabase registration lookup error:', err);
-  }
-  if (!found || normalizeMobile(found.mobile) !== m) return null;
+  const found = await fetchRegistration((registrationId || '').trim().toUpperCase());
+  if (!found || normalizeMobile(found.mobile) !== normalizeMobile(mobile)) return null;
   return found;
 };
 
+// Admin-side status changes. Personal details stay locked: only these fields change,
+// and only the changed columns are written (so gateway columns are never overwritten).
 const updateRegistration = async (id, patch) => {
   const current = getStoredRegistrations().find((r) => r.id === id);
   if (!current) return null;
-  // Personal details are locked: only payment/admin fields may change.
   const allowed = ['status', 'utr', 'paymentSubmittedAt', 'verifiedAt', 'adminNote'];
   const safePatch = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
   const updated = { ...current, ...safePatch, updatedAt: new Date().toISOString() };
   upsertRegistrationLocal(updated);
-  await cloudUpsert('workshop_registrations', registrationToRow(updated));
+  try {
+    const { error } = await supabase
+      .from('workshop_registrations')
+      .update(registrationToRow({ ...safePatch, updatedAt: updated.updatedAt }))
+      .eq('id', id);
+    if (error) console.warn('Supabase registration update warning:', error.message);
+  } catch (err) {
+    console.warn('Supabase connection error:', err);
+  }
   return updated;
 };
 
-export const submitPaymentReference = (id, utr) =>
-  updateRegistration(id, {
-    utr: utr.trim().toUpperCase(),
-    status: REGISTRATION_STATUS.PAYMENT_SUBMITTED,
-    paymentSubmittedAt: new Date().toISOString(),
-    adminNote: ''
-  });
-
 export const verifyPayment = (id) =>
-  updateRegistration(id, { status: REGISTRATION_STATUS.PAID, verifiedAt: new Date().toISOString() });
+  updateRegistration(id, { status: REGISTRATION_STATUS.PAID, verifiedAt: new Date().toISOString(), adminNote: '' });
 
 export const rejectPayment = (id, note) =>
-  updateRegistration(id, { status: REGISTRATION_STATUS.REJECTED, adminNote: note || 'Payment could not be verified. Please re-check and resubmit the UTR.' });
+  updateRegistration(id, { status: REGISTRATION_STATUS.REJECTED, adminNote: note || 'Payment could not be verified. Please pay again.' });
 
 export const deleteRegistration = async (id) => {
   saveRegistrationsLocal(getStoredRegistrations().filter((r) => r.id !== id));
@@ -435,12 +391,58 @@ export const deleteRegistration = async (id) => {
   }
 };
 
+/* ------------------------------------------------------------------ */
+/* CASHFREE PAYMENTS (server-side via Supabase RPC)                    */
+/* ------------------------------------------------------------------ */
+const friendlyPaymentError = (message = '') => {
+  if (message.includes('CASHFREE_NOT_CONFIGURED')) return 'Online payment is not set up yet. Please try again later or contact us.';
+  if (message.includes('REGISTRATION_NOT_FOUND')) return 'Registration not found.';
+  if (message.includes('NOTHING_TO_PAY')) return 'There is nothing to pay for this registration.';
+  if (message.includes('CASHFREE_ERROR')) return `Payment gateway error: ${message.split('CASHFREE_ERROR:')[1]?.trim() || 'please try again.'}`;
+  return 'Could not reach the payment gateway. Please check your connection and try again.';
+};
+
+export const buildPaymentReturnUrl = (registrationId) => {
+  const url = new URL(window.location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set(PAYMENT_RETURN_PARAM, registrationId);
+  return url.toString();
+};
+
+/** Creates (or reuses) the Cashfree payment link for this registration. */
+export const createPaymentLink = async (registrationId) => {
+  const { data, error } = await supabase.rpc('create_workshop_payment_link', {
+    p_registration_id: registrationId,
+    p_return_url: buildPaymentReturnUrl(registrationId)
+  });
+  if (error) throw new Error(friendlyPaymentError(error.message));
+  return data; // { status: 'ACTIVE', link_url } | { status: 'Paid' }
+};
+
+/** Asks Cashfree (server-side) whether the registration is paid; returns the fresh registration. */
+export const checkPaymentStatus = async (registrationId) => {
+  const { error } = await supabase.rpc('verify_workshop_payment', { p_registration_id: registrationId });
+  if (error) throw new Error(friendlyPaymentError(error.message));
+  return fetchRegistration(registrationId);
+};
+
+export const getCashfreeStatus = async () => {
+  try {
+    const { data, error } = await supabase.rpc('get_cashfree_status');
+    if (!error && data) return data;
+  } catch (err) {
+    console.warn('Cashfree status error:', err);
+  }
+  return { configured: false, env: null };
+};
+
 export const exportRegistrationsToCSV = (registrations, filename = 'workshop-registrations.csv') => {
-  const headers = ['Registration ID', 'Session', 'Duration', 'Amount (INR)', 'Name', 'Email', 'Mobile', 'College', 'Section', 'Roll Number', 'Status', 'UTR', 'Locked At', 'Payment Submitted At', 'Verified At'];
+  const headers = ['Registration ID', 'Session', 'Duration', 'Amount (INR)', 'Name', 'Email', 'Mobile', 'College', 'Section', 'Roll Number', 'Status', 'Payment Reference', 'Locked At', 'Verified At'];
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const rows = registrations.map((r) => [
     r.id, r.sessionName, r.sessionDuration, r.amount, r.name, r.email, r.mobile, r.college, r.section,
-    r.rollNumber, r.status, r.utr, r.lockedAt, r.paymentSubmittedAt, r.verifiedAt
+    r.rollNumber, r.status, r.utr, r.lockedAt, r.verifiedAt
   ].map(esc).join(','));
   const blob = new Blob([[headers.map(esc).join(','), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);

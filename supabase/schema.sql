@@ -136,7 +136,7 @@ CREATE POLICY "Allow anon read/write assigned_tasks" ON public.assigned_tasks FO
 
 
 -- ===================================================================
--- WORKSHOP SESSIONS MODULE (student registration + locked details + UPI payment)
+-- WORKSHOP SESSIONS MODULE (student registration + locked details + Cashfree payment)
 -- ===================================================================
 CREATE TABLE IF NOT EXISTS public.workshop_sessions (
     id TEXT PRIMARY KEY,
@@ -167,7 +167,7 @@ CREATE TABLE IF NOT EXISTS public.workshop_registrations (
     roll_number TEXT NOT NULL,
     locked BOOLEAN DEFAULT TRUE,
     locked_at TIMESTAMPTZ,
-    status TEXT DEFAULT 'Payment Pending', -- 'Payment Pending' | 'Payment Submitted' | 'Paid' | 'Payment Rejected'
+    status TEXT DEFAULT 'Payment Pending', -- 'Payment Pending' | 'Paid' | 'Payment Rejected' ('Payment Submitted' = legacy manual flow)
     utr TEXT,
     payment_submitted_at TIMESTAMPTZ,
     verified_at TIMESTAMPTZ,
@@ -177,18 +177,10 @@ CREATE TABLE IF NOT EXISTS public.workshop_registrations (
 );
 CREATE INDEX IF NOT EXISTS workshop_registrations_session_idx ON public.workshop_registrations (session_id);
 
-CREATE TABLE IF NOT EXISTS public.workshop_payment_settings (
-    id TEXT PRIMARY KEY DEFAULT 'default',
-    upi_id TEXT,
-    payee_name TEXT,
-    instructions TEXT,
-    updated_at TIMESTAMPTZ DEFAULT NOW()
-);
-
 ALTER TABLE public.workshop_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.workshop_registrations ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.workshop_payment_settings ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "Allow anon read/write workshop_sessions" ON public.workshop_sessions FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow anon read/write workshop_registrations" ON public.workshop_registrations FOR ALL USING (true) WITH CHECK (true);
-CREATE POLICY "Allow anon read/write workshop_payment_settings" ON public.workshop_payment_settings FOR ALL USING (true) WITH CHECK (true);
+
+-- Payments: run supabase/cashfree_workshop_payments.sql next (Cashfree links + server-side verification).

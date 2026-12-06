@@ -7,7 +7,8 @@ import {
   syncRegistrationsFromCloud,
   countSeatsTaken,
   findRegistration,
-  formatINR,
+  fetchRegistration,
+  PAYMENT_RETURN_PARAM,
   WORKSHOP_EVENTS
 } from '../../lib/workshopSessionStore';
 import { WorkshopRegistrationModal } from './WorkshopRegistrationModal';
@@ -30,6 +31,19 @@ export const WorkshopSessionsPage = () => {
   const [lookup, setLookup] = useState({ id: '', mobile: '' });
   const [lookupError, setLookupError] = useState('');
   const [lookupBusy, setLookupBusy] = useState(false);
+
+  // Returning from the Cashfree payment page: open this registration's status (the modal confirms payment).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const returnedId = params.get(PAYMENT_RETURN_PARAM);
+    if (!returnedId) return;
+    params.delete(PAYMENT_RETURN_PARAM);
+    const query = params.toString();
+    window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+    fetchRegistration(returnedId).then((reg) => {
+      if (reg) setResumeRegistration(reg);
+    });
+  }, []);
 
   useEffect(() => {
     Promise.all([syncSessionsFromCloud(), syncRegistrationsFromCloud()])
