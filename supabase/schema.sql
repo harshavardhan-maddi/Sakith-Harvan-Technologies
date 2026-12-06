@@ -134,3 +134,61 @@ CREATE POLICY "Allow anon read/write workshops" ON public.workshops FOR ALL USIN
 CREATE POLICY "Allow anon read/write team_members" ON public.team_members FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow anon read/write assigned_tasks" ON public.assigned_tasks FOR ALL USING (true) WITH CHECK (true);
 
+
+-- ===================================================================
+-- WORKSHOP SESSIONS MODULE (student registration + locked details + UPI payment)
+-- ===================================================================
+CREATE TABLE IF NOT EXISTS public.workshop_sessions (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    description TEXT,
+    duration TEXT NOT NULL,
+    cost NUMERIC NOT NULL DEFAULT 0,
+    session_date TEXT,
+    mode TEXT,
+    venue TEXT,
+    seats INTEGER,
+    status TEXT DEFAULT 'Open', -- 'Open' | 'Closed'
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.workshop_registrations (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    session_name TEXT,
+    session_duration TEXT,
+    amount NUMERIC NOT NULL DEFAULT 0, -- snapshot of session cost at the time of locking
+    name TEXT NOT NULL,
+    email TEXT NOT NULL,
+    mobile TEXT NOT NULL,
+    college TEXT NOT NULL,
+    section TEXT NOT NULL,
+    roll_number TEXT NOT NULL,
+    locked BOOLEAN DEFAULT TRUE,
+    locked_at TIMESTAMPTZ,
+    status TEXT DEFAULT 'Payment Pending', -- 'Payment Pending' | 'Payment Submitted' | 'Paid' | 'Payment Rejected'
+    utr TEXT,
+    payment_submitted_at TIMESTAMPTZ,
+    verified_at TIMESTAMPTZ,
+    admin_note TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS workshop_registrations_session_idx ON public.workshop_registrations (session_id);
+
+CREATE TABLE IF NOT EXISTS public.workshop_payment_settings (
+    id TEXT PRIMARY KEY DEFAULT 'default',
+    upi_id TEXT,
+    payee_name TEXT,
+    instructions TEXT,
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+ALTER TABLE public.workshop_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.workshop_registrations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.workshop_payment_settings ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Allow anon read/write workshop_sessions" ON public.workshop_sessions FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Allow anon read/write workshop_registrations" ON public.workshop_registrations FOR ALL USING (true) WITH CHECK (true);
+CREATE POLICY "Allow anon read/write workshop_payment_settings" ON public.workshop_payment_settings FOR ALL USING (true) WITH CHECK (true);

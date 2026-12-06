@@ -16,6 +16,7 @@ import { Calendar, X, CheckCircle2, PhoneCall } from 'lucide-react';
 import { InternshipsPage } from './components/internships/InternshipsPage';
 import { CourseOfCareerPage } from './components/coc/CourseOfCareerPage';
 import { HackathonsPage } from './components/hackathons/HackathonsPage';
+import { WorkshopSessionsPage } from './components/workshop/WorkshopSessionsPage';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { OrbitAssistant } from './components/orbit/OrbitAssistant';
@@ -245,6 +246,13 @@ export default function App() {
               onOpenRequirement={handleOpenRequirement}
               onOpenConsultation={() => setIsConsultationModalOpen(true)}
             />
+          </ErrorBoundary>
+        )}
+
+        {/* VIEW: WORKSHOP SESSIONS (student registration + payment) */}
+        {activeTab === 'workshop' && (
+          <ErrorBoundary>
+            <WorkshopSessionsPage />
           </ErrorBoundary>
         )}
       </main>

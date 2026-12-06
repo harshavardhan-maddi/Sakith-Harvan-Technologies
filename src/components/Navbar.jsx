@@ -29,6 +29,7 @@ export const Navbar = ({
     { id: 'internships', label: 'Internships' },
     { id: 'coc', label: 'Course of Career' },
     { id: 'hackathons', label: 'Hackathons' },
+    { id: 'workshop', label: 'Workshops' },
     { id: 'services', label: 'Services' },
     { id: 'solutions', label: 'Solutions' },
     { id: 'about', label: 'About' },

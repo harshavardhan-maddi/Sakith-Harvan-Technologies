@@ -1,0 +1,532 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  BookOpen, Plus, Edit3, Trash2, X, Save, CheckCircle2, XCircle, Download, Search, RefreshCw,
+  Lock, Users, IndianRupee, Wallet, Clock, AlertCircle, Loader2
+} from 'lucide-react';
+import {
+  REGISTRATION_STATUS,
+  WORKSHOP_EVENTS,
+  getStoredSessions,
+  syncSessionsFromCloud,
+  saveSession,
+  deleteSession,
+  getStoredRegistrations,
+  syncRegistrationsFromCloud,
+  verifyPayment,
+  rejectPayment,
+  deleteRegistration,
+  exportRegistrationsToCSV,
+  getPaymentSettings,
+  syncPaymentSettingsFromCloud,
+  savePaymentSettings,
+  countSeatsTaken,
+  formatINR
+} from '../../lib/workshopSessionStore';
+
+const EMPTY_SESSION = { id: '', name: '', description: '', duration: '', cost: '', sessionDate: '', mode: 'Offline', venue: '', seats: '', status: 'Open' };
+
+const STATUS_STYLES = {
+  [REGISTRATION_STATUS.PAYMENT_PENDING]: 'bg-slate-100 text-slate-700 border-slate-200',
+  [REGISTRATION_STATUS.PAYMENT_SUBMITTED]: 'bg-amber-100 text-amber-800 border-amber-200',
+  [REGISTRATION_STATUS.PAID]: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+  [REGISTRATION_STATUS.REJECTED]: 'bg-red-100 text-red-700 border-red-200'
+};
+
+const fmtDateTime = (d) => (d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
+
+export const AdminWorkshopSessionsManagement = () => {
+  const [subTab, setSubTab] = useState('sessions'); // sessions | registrations | payment
+  const [sessions, setSessions] = useState(getStoredSessions);
+  const [registrations, setRegistrations] = useState(getStoredRegistrations);
+  const [settings, setSettings] = useState(getPaymentSettings);
+  const [refreshing, setRefreshing] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  // Session editor
+  const [editing, setEditing] = useState(null);
+  const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  // Registrations filters
+  const [search, setSearch] = useState('');
+  const [sessionFilter, setSessionFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [viewing, setViewing] = useState(null);
+
+  const flash = (m) => {
+    setMsg(m);
+    setTimeout(() => setMsg(''), 3500);
+  };
+
+  const refresh = async () => {
+    setRefreshing(true);
+    const [s, r, p] = await Promise.all([syncSessionsFromCloud(), syncRegistrationsFromCloud(), syncPaymentSettingsFromCloud()]);
+    setSessions(s);
+    setRegistrations(r);
+    setSettings(p);
+    setRefreshing(false);
+  };
+
+  useEffect(() => {
+    refresh();
+    const onS = () => setSessions(getStoredSessions());
+    const onR = () => setRegistrations(getStoredRegistrations());
+    window.addEventListener(WORKSHOP_EVENTS.SESSIONS, onS);
+    window.addEventListener(WORKSHOP_EVENTS.REGISTRATIONS, onR);
+    return () => {
+      window.removeEventListener(WORKSHOP_EVENTS.SESSIONS, onS);
+      window.removeEventListener(WORKSHOP_EVENTS.REGISTRATIONS, onR);
+    };
+  }, []);
+
+  const stats = useMemo(() => {
+    const paid = registrations.filter((r) => r.status === REGISTRATION_STATUS.PAID);
+    return {
+      total: registrations.length,
+      toVerify: registrations.filter((r) => r.status === REGISTRATION_STATUS.PAYMENT_SUBMITTED).length,
+      paid: paid.length,
+      collected: paid.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
+    };
+  }, [registrations]);
+
+  /* ---------------- Sessions ---------------- */
+  const handleSaveSession = async (e) => {
+    e.preventDefault();
+    setFormError('');
+    if (!editing.name.trim()) return setFormError('Session name is required.');
+    if (!editing.duration.trim()) return setFormError('Duration is required.');
+    const cost = Number(editing.cost);
+    if (editing.cost === '' || isNaN(cost) || cost < 0) return setFormError('Enter a valid cost (0 for a free session).');
+    if (editing.seats !== '' && (isNaN(Number(editing.seats)) || Number(editing.seats) < 1)) return setFormError('Seats must be a positive number, or leave empty for unlimited.');
+    setSaving(true);
+    await saveSession({ ...editing, name: editing.name.trim(), duration: editing.duration.trim(), cost, seats: editing.seats === '' ? '' : Number(editing.seats) });
+    setSaving(false);
+    setEditing(null);
+    flash('Workshop session saved.');
+  };
+
+  const handleDeleteSession = async (s) => {
+    const regs = countSeatsTaken(s.id, registrations);
+    const warn = regs > 0 ? `\n\n${regs} student registration(s) exist for this session and will remain in the Registrations list.` : '';
+    if (!window.confirm(`Delete workshop session "${s.name}"?${warn}`)) return;
+    await deleteSession(s.id);
+    flash('Session deleted.');
+  };
+
+  const toggleStatus = async (s) => {
+    await saveSession({ ...s, status: s.status === 'Open' ? 'Closed' : 'Open' });
+  };
+
+  /* ---------------- Registrations ---------------- */
+  const filtered = registrations.filter((r) => {
+    if (sessionFilter !== 'All' && r.sessionId !== sessionFilter) return false;
+    if (statusFilter !== 'All' && r.status !== statusFilter) return false;
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return [r.id, r.name, r.email, r.mobile, r.college, r.section, r.rollNumber, r.utr].some((v) => (v || '').toLowerCase().includes(q));
+  });
+
+  const handleVerify = async (r) => {
+    if (!window.confirm(`Mark payment of ${formatINR(r.amount)} by ${r.name} (UTR ${r.utr}) as verified?`)) return;
+    const u = await verifyPayment(r.id);
+    if (viewing?.id === r.id) setViewing(u);
+    flash(`Payment verified for ${r.name}.`);
+  };
+
+  const handleReject = async (r) => {
+    const note = window.prompt('Reason for rejecting this payment (shown to the student):', 'UTR not found in our account statement. Please re-check and resubmit.');
+    if (note === null) return;
+    const u = await rejectPayment(r.id, note.trim());
+    if (viewing?.id === r.id) setViewing(u);
+    flash(`Payment rejected for ${r.name}. They can resubmit.`);
+  };
+
+  const handleDeleteRegistration = async (r) => {
+    if (!window.confirm(`Permanently delete registration ${r.id} (${r.name})? This frees their seat.`)) return;
+    await deleteRegistration(r.id);
+    setViewing(null);
+    flash('Registration deleted.');
+  };
+
+  /* ---------------- Payment settings ---------------- */
+  const handleSaveSettings = async (e) => {
+    e.preventDefault();
+    if (settings.upiId && !/^[\w.\-]{2,}@[a-zA-Z]{2,}$/.test(settings.upiId.trim())) {
+      flash('That UPI ID does not look valid (expected format: name@bank).');
+      return;
+    }
+    setSaving(true);
+    const saved = await savePaymentSettings(settings);
+    setSettings(saved);
+    setSaving(false);
+    flash('Payment settings saved.');
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-extrabold text-slate-900 flex items-center gap-2">
+            <BookOpen className="w-5 h-5 text-blue-600" />
+            Workshop Sessions
+          </h2>
+          <p className="text-xs text-slate-500">Publish sessions with cost, then verify student payments.</p>
+        </div>
+        <button onClick={refresh} disabled={refreshing} className="btn-secondary text-xs py-2 px-4 cursor-pointer">
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          <span>Refresh</span>
+        </button>
+      </div>
+
+      {msg && (
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4" />
+          {msg}
+        </div>
+      )}
+
+      {/* Stats */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          { label: 'Registrations', value: stats.total, icon: Users, color: 'text-blue-600' },
+          { label: 'Awaiting Verification', value: stats.toVerify, icon: Clock, color: 'text-amber-600' },
+          { label: 'Paid', value: stats.paid, icon: CheckCircle2, color: 'text-emerald-600' },
+          { label: 'Collected', value: formatINR(stats.collected), icon: IndianRupee, color: 'text-slate-900' }
+        ].map(({ label, value, icon: Icon, color }) => (
+          <div key={label} className="p-4 rounded-2xl bg-white border border-slate-200 shadow-xs">
+            <div className="text-[11px] text-slate-500 font-semibold flex items-center gap-1.5">
+              <Icon className={`w-3.5 h-3.5 ${color}`} />
+              {label}
+            </div>
+            <div className={`text-xl font-extrabold mt-1 ${color}`}>{value}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Sub tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-3 flex-wrap">
+        {[
+          { id: 'sessions', label: `Sessions (${sessions.length})` },
+          { id: 'registrations', label: `Registrations (${registrations.length})${stats.toVerify ? ` · ${stats.toVerify} to verify` : ''}` },
+          { id: 'payment', label: 'Payment Settings' }
+        ].map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setSubTab(t.id)}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${subTab === t.id ? 'bg-blue-600 text-white' : 'bg-white border border-slate-200 text-slate-600 hover:text-blue-600'}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* ============ SESSIONS ============ */}
+      {subTab === 'sessions' && (
+        <div className="space-y-4">
+          {!settings.upiId && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>
+                No UPI ID set — students can register but cannot pay yet.{' '}
+                <button onClick={() => setSubTab('payment')} className="font-bold underline cursor-pointer">Set payment details</button>
+              </span>
+            </div>
+          )}
+          <div className="flex justify-end">
+            <button onClick={() => { setFormError(''); setEditing({ ...EMPTY_SESSION }); }} className="btn-primary text-xs py-2.5 px-4 cursor-pointer">
+              <Plus className="w-4 h-4" />
+              <span>Add Workshop Session</span>
+            </button>
+          </div>
+
+          {sessions.length === 0 ? (
+            <div className="p-8 text-center rounded-2xl bg-white border border-dashed border-slate-300 text-xs text-slate-500">
+              No workshop sessions yet. Add one to make it visible on the public Workshops page.
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-500 text-left">
+                  <tr>
+                    <th className="py-3 px-4">Session Name</th>
+                    <th className="py-3 px-4">Duration</th>
+                    <th className="py-3 px-4">Cost</th>
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Registered</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {sessions.map((s) => {
+                    const taken = countSeatsTaken(s.id, registrations);
+                    return (
+                      <tr key={s.id} className="hover:bg-slate-50/60">
+                        <td className="py-3 px-4 font-semibold text-slate-900">{s.name}</td>
+                        <td className="py-3 px-4">{s.duration}</td>
+                        <td className="py-3 px-4 font-mono font-bold text-blue-700">{Number(s.cost) > 0 ? formatINR(s.cost) : 'Free'}</td>
+                        <td className="py-3 px-4">{s.sessionDate || '—'}</td>
+                        <td className="py-3 px-4">{taken}{s.seats !== '' && s.seats != null ? ` / ${s.seats}` : ''}</td>
+                        <td className="py-3 px-4">
+                          <button
+                            onClick={() => toggleStatus(s)}
+                            title="Click to toggle"
+                            className={`px-2 py-0.5 rounded-full border text-[10px] font-bold cursor-pointer ${s.status === 'Open' ? 'bg-emerald-100 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}
+                          >
+                            {s.status}
+                          </button>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex justify-end gap-1">
+                            <button onClick={() => { setFormError(''); setEditing({ ...EMPTY_SESSION, ...s, cost: String(s.cost), seats: s.seats ?? '' }); }} className="p-1.5 rounded-lg hover:bg-blue-50 text-blue-600 cursor-pointer" aria-label="Edit">
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                            <button onClick={() => handleDeleteSession(s)} className="p-1.5 rounded-lg hover:bg-red-50 text-red-600 cursor-pointer" aria-label="Delete">
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ============ REGISTRATIONS ============ */}
+      {subTab === 'registrations' && (
+        <div className="space-y-4">
+          <div className="flex flex-col lg:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, roll no, mobile, email, UTR, ID…" className="form-input pl-9 text-xs py-2" />
+            </div>
+            <select value={sessionFilter} onChange={(e) => setSessionFilter(e.target.value)} className="form-select text-xs py-2 lg:w-56">
+              <option value="All">All sessions</option>
+              {sessions.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="form-select text-xs py-2 lg:w-48">
+              <option value="All">All statuses</option>
+              {Object.values(REGISTRATION_STATUS).map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+            <button onClick={() => exportRegistrationsToCSV(filtered)} disabled={filtered.length === 0} className="btn-secondary text-xs py-2 px-4 cursor-pointer disabled:opacity-50 whitespace-nowrap">
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
+          </div>
+
+          {filtered.length === 0 ? (
+            <div className="p-8 text-center rounded-2xl bg-white border border-dashed border-slate-300 text-xs text-slate-500">No registrations match.</div>
+          ) : (
+            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-500 text-left">
+                  <tr>
+                    <th className="py-3 px-4">Student</th>
+                    <th className="py-3 px-4">College / Section / Roll</th>
+                    <th className="py-3 px-4">Session</th>
+                    <th className="py-3 px-4">Amount</th>
+                    <th className="py-3 px-4">UTR</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filtered.map((r) => (
+                    <tr key={r.id} className="hover:bg-slate-50/60 align-top">
+                      <td className="py-3 px-4">
+                        <button onClick={() => setViewing(r)} className="font-semibold text-slate-900 hover:text-blue-600 text-left cursor-pointer">{r.name}</button>
+                        <div className="text-slate-500">{r.mobile}</div>
+                        <div className="text-slate-400 font-mono text-[10px]">{r.id}</div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div>{r.college}</div>
+                        <div className="text-slate-500">{r.section} · <span className="font-mono">{r.rollNumber}</span></div>
+                      </td>
+                      <td className="py-3 px-4">{r.sessionName}</td>
+                      <td className="py-3 px-4 font-mono font-bold">{formatINR(r.amount)}</td>
+                      <td className="py-3 px-4 font-mono">{r.utr || '—'}</td>
+                      <td className="py-3 px-4">
+                        <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold whitespace-nowrap ${STATUS_STYLES[r.status] || ''}`}>{r.status}</span>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex justify-end gap-1">
+                          {r.status === REGISTRATION_STATUS.PAYMENT_SUBMITTED && (
+                            <>
+                              <button onClick={() => handleVerify(r)} className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer whitespace-nowrap">Verify</button>
+                              <button onClick={() => handleReject(r)} className="px-2 py-1 rounded-lg bg-white border border-red-200 text-red-600 hover:bg-red-50 text-[11px] font-bold cursor-pointer">Reject</button>
+                            </>
+                          )}
+                          {r.status === REGISTRATION_STATUS.PAID && Number(r.amount) > 0 && (
+                            <button onClick={() => handleReject(r)} className="px-2 py-1 rounded-lg bg-white border border-slate-200 text-slate-500 hover:text-red-600 text-[11px] font-semibold cursor-pointer">Revoke</button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ============ PAYMENT SETTINGS ============ */}
+      {subTab === 'payment' && (
+        <form onSubmit={handleSaveSettings} className="max-w-xl p-6 rounded-2xl bg-white border border-slate-200 space-y-4">
+          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <Wallet className="w-4 h-4 text-blue-600" />
+            UPI Payment Details
+          </h3>
+          <p className="text-xs text-slate-500">
+            Students pay the session cost to this UPI ID and submit their UTR number. Verify each UTR against your bank / UPI app statement before marking it paid.
+          </p>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">UPI ID *</label>
+            <input value={settings.upiId} onChange={(e) => setSettings((s) => ({ ...s, upiId: e.target.value }))} className="form-input text-xs font-mono" placeholder="yourbusiness@okhdfcbank" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Payee Name</label>
+            <input value={settings.payeeName} onChange={(e) => setSettings((s) => ({ ...s, payeeName: e.target.value }))} className="form-input text-xs" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Instructions shown to students</label>
+            <textarea rows={3} value={settings.instructions} onChange={(e) => setSettings((s) => ({ ...s, instructions: e.target.value }))} className="form-input text-xs" />
+          </div>
+          <button type="submit" disabled={saving} className="btn-primary text-xs py-2.5 px-5 cursor-pointer">
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            <span>Save Payment Settings</span>
+          </button>
+        </form>
+      )}
+
+      {/* ============ SESSION EDITOR MODAL ============ */}
+      {editing && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+          <form onSubmit={handleSaveSession} className="bg-white max-w-lg w-full p-6 rounded-2xl border border-slate-200 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-slate-900">{editing.id ? 'Edit Workshop Session' : 'New Workshop Session'}</h3>
+              <button type="button" onClick={() => setEditing(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Close"><X className="w-5 h-5" /></button>
+            </div>
+            {formError && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg p-2">{formError}</p>}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Session Name *</label>
+              <input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} className="form-input text-xs" placeholder="e.g. Full Stack Web Development Bootcamp" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Duration *</label>
+                <input value={editing.duration} onChange={(e) => setEditing({ ...editing, duration: e.target.value })} className="form-input text-xs" placeholder="e.g. 2 Days / 6 Hours" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Cost to Pay (₹) *</label>
+                <input type="number" min="0" step="1" value={editing.cost} onChange={(e) => setEditing({ ...editing, cost: e.target.value })} className="form-input text-xs font-mono" placeholder="e.g. 499" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Session Date</label>
+                <input type="date" value={editing.sessionDate} onChange={(e) => setEditing({ ...editing, sessionDate: e.target.value })} className="form-input text-xs" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Max Seats</label>
+                <input type="number" min="1" value={editing.seats} onChange={(e) => setEditing({ ...editing, seats: e.target.value })} className="form-input text-xs" placeholder="Unlimited" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Mode</label>
+                <select value={editing.mode} onChange={(e) => setEditing({ ...editing, mode: e.target.value })} className="form-select text-xs">
+                  <option>Offline</option>
+                  <option>Online</option>
+                  <option>Hybrid</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Status</label>
+                <select value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value })} className="form-select text-xs">
+                  <option>Open</option>
+                  <option>Closed</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Venue / Link</label>
+              <input value={editing.venue} onChange={(e) => setEditing({ ...editing, venue: e.target.value })} className="form-input text-xs" placeholder="e.g. Seminar Hall, Block A" />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Description</label>
+              <textarea rows={3} value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} className="form-input text-xs" />
+            </div>
+            {editing.id && countSeatsTaken(editing.id, registrations) > 0 && (
+              <p className="text-[11px] text-slate-500">
+                Changing the cost only affects new registrations. Students who already locked keep the amount shown when they locked.
+              </p>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setEditing(null)} className="btn-secondary text-xs py-2.5 px-4 cursor-pointer">Cancel</button>
+              <button type="submit" disabled={saving} className="btn-primary text-xs py-2.5 px-5 cursor-pointer">
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                <span>Save Session</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ============ REGISTRATION DETAIL MODAL ============ */}
+      {viewing && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
+          <div className="bg-white max-w-md w-full p-6 rounded-2xl border border-slate-200 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                <Lock className="w-4 h-4 text-emerald-600" />
+                Registration
+              </h3>
+              <button onClick={() => setViewing(null)} className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer" aria-label="Close"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 text-xs">
+              {[
+                ['Registration ID', viewing.id],
+                ['Session', `${viewing.sessionName} (${viewing.sessionDuration})`],
+                ['Name', viewing.name],
+                ['Mail', viewing.email],
+                ['Mobile', viewing.mobile],
+                ['College', viewing.college],
+                ['Section', viewing.section],
+                ['Roll Number', viewing.rollNumber],
+                ['Amount', formatINR(viewing.amount)],
+                ['Status', viewing.status],
+                ['UTR', viewing.utr || '—'],
+                ['Locked At', fmtDateTime(viewing.lockedAt)],
+                ['Payment Submitted', fmtDateTime(viewing.paymentSubmittedAt)],
+                ['Verified At', fmtDateTime(viewing.verifiedAt)],
+                ...(viewing.adminNote ? [['Admin Note', viewing.adminNote]] : [])
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-4 px-3 py-2">
+                  <span className="text-slate-500 font-semibold">{k}</span>
+                  <span className="text-slate-900 text-right break-all">{v}</span>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              {viewing.status === REGISTRATION_STATUS.PAYMENT_SUBMITTED && (
+                <>
+                  <button onClick={() => handleReject(viewing)} className="px-3 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-bold cursor-pointer inline-flex items-center gap-1">
+                    <XCircle className="w-4 h-4" /> Reject
+                  </button>
+                  <button onClick={() => handleVerify(viewing)} className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-4 h-4" /> Verify Payment
+                  </button>
+                </>
+              )}
+              <button onClick={() => handleDeleteRegistration(viewing)} className="px-3 py-2 rounded-xl border border-slate-200 text-slate-500 hover:text-red-600 text-xs font-semibold cursor-pointer inline-flex items-center gap-1">
+                <Trash2 className="w-4 h-4" /> Delete
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { 
+  BookOpen,
   Home, 
   Briefcase, 
   Compass, 
@@ -98,6 +99,13 @@ export const MobileBottomNav = ({
 
   const secondaryModules = [
     {
+      id: 'workshop',
+      title: 'Workshops',
+      desc: 'Register for workshop sessions & pay the fee online',
+      icon: BookOpen,
+      color: 'bg-emerald-50 text-emerald-600 border-emerald-200'
+    },
+    {
       id: 'services',
       title: 'Our Services',
       desc: 'Campus bootcamps, workshops, custom engineering & AI labs',
@@ -142,7 +150,7 @@ export const MobileBottomNav = ({
         <div className="w-full max-w-lg mx-auto px-2 py-1 flex items-center justify-around">
           {navTabs.map((tab) => {
             const Icon = tab.icon;
-            const isMoreActive = tab.id === 'more' && (isMoreSheetOpen || ['services', 'solutions', 'about', 'faqs'].includes(activeTab));
+            const isMoreActive = tab.id === 'more' && (isMoreSheetOpen || ['workshop', 'services', 'solutions', 'about', 'faqs'].includes(activeTab));
             const isActive = tab.id === 'more' ? isMoreActive : activeTab === tab.id;
 
             return (

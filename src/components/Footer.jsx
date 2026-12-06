@@ -84,6 +84,11 @@ export const Footer = ({
                 </button>
               </li>
               <li>
+                <button onClick={() => handleNav('workshop')} className="text-slate-600 hover:text-blue-600 transition-colors">
+                  Workshops
+                </button>
+              </li>
+              <li>
                 <button onClick={() => handleNav('services')} className="text-slate-600 hover:text-blue-600 transition-colors">
                   Services
                 </button>

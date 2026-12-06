@@ -56,6 +56,7 @@ import { EmployeeWorkspace } from './enterprise/EmployeeWorkspace';
 import { AdminInternshipsManagement } from './enterprise/AdminInternshipsManagement';
 import { AdminCOCManagement } from './enterprise/AdminCOCManagement';
 import { AdminHackathonsManagement } from './enterprise/AdminHackathonsManagement';
+import { AdminWorkshopSessionsManagement } from './enterprise/AdminWorkshopSessionsManagement';
 
 export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenInternLogin }) => {
   // Authentication & Unified Role State
@@ -1743,6 +1744,23 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
                     </button>
 
                     <button
+                      onClick={() => setActiveTab('workshop_sessions')}
+                      className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
+                        activeTab === 'workshop_sessions'
+                          ? 'bg-blue-600 text-white shadow-sm font-bold'
+                          : 'text-slate-600 hover:text-blue-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <BookOpen className="w-4 h-4 text-emerald-600" />
+                        <span>Workshop Sessions</span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                        Payments
+                      </span>
+                    </button>
+
+                    <button
                       onClick={() => setActiveTab('workshops')}
                       className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-3 transition-all cursor-pointer ${
                         activeTab === 'workshops'
@@ -1793,6 +1811,7 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
                     <option value="internships">Internships Module (Admin)</option>
                     <option value="coc_courses">Course of Career (Pricing)</option>
                     <option value="hackathons">Hackathons Module (Sprints &amp; Winners)</option>
+                    <option value="workshop_sessions">Workshop Sessions (Registrations &amp; Payments)</option>
                     <option value="attendance">Staff Attendance (9 AM Rules)</option>
                     <option value="leaves">Staff Leave Approvals</option>
                     <option value="daily_status_help">Daily Status &amp; Help Desk</option>
@@ -3441,6 +3460,13 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
                       <AdminHackathonsManagement />
                     </div>
                   )}
+
+                  {/* TAB: WORKSHOP SESSIONS (registrations & payments) */}
+                  {activeTab === 'workshop_sessions' && (
+                    <div className="space-y-6 animate-in fade-in duration-300">
+                      <AdminWorkshopSessionsManagement />
+                    </div>
+                  )}
                 </div>
               </main>
             </div>
@@ -3521,6 +3547,7 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
                   { id: 'internships', label: `💼 Internships Module` },
                   { id: 'coc_courses', label: `🎓 Course of Career` },
                   { id: 'hackathons', label: `🏆 Hackathons & Sprints` },
+                  { id: 'workshop_sessions', label: `📚 Workshop Sessions` },
                   { id: 'all_tasks', label: `📊 Work Tracker & Deliverables (${assignedTasks.length})` },
                   { id: 'quotation_maker', label: `🧮 Quotation Maker` },
                   { id: 'my_tasks', label: `📝 My Directives (${memberTasks.length})` }
@@ -3723,6 +3750,13 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
               {founderTab === 'hackathons' && (
                 <div className="max-w-6xl mx-auto space-y-6 animate-in fade-in duration-200">
                   <AdminHackathonsManagement />
+                </div>
+              )}
+
+              {/* TAB 8: FOUNDER WORKSHOP SESSIONS & PAYMENTS */}
+              {founderTab === 'workshop_sessions' && (
+                <div className="max-w-6xl mx-auto space-y-6 animate-in fade-in duration-200">
+                  <AdminWorkshopSessionsManagement />
                 </div>
               )}
             </div>
