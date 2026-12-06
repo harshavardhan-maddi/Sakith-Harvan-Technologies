@@ -404,7 +404,7 @@ export const AdminWorkshopSessionsManagement = () => {
             <li>Each payment uses a Razorpay order created server-side for the exact session cost locked at registration.</li>
             <li>After checkout, the payment signature is verified server-side; only then is the registration marked <strong>Paid</strong> and the student sees "Payment done — Registered successfully".</li>
             <li>Use <strong>Check Payment</strong> on a pending registration to recover a payment whose verification did not complete (e.g. the student closed the tab).</li>
-            <li>For security, the Razorpay KEY_SECRET is stored in the database vault and is not editable from this page (see <code>supabase/razorpay_workshop_payments.sql</code>).</li>
+            <li>The Razorpay keys are read from the Vercel environment variables <code>RAZORPAY_KEY_ID</code> and <code>RAZORPAY_KEY_SECRET</code> (Project → Settings → Environment Variables). Redeploy after changing them.</li>
           </ul>
         </div>
       )}

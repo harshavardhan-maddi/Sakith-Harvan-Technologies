@@ -2,9 +2,9 @@
 // Admin publishes paid workshop sessions (name, duration, cost).
 // Students register (details are LOCKED after confirmation), then pay the
 // admin-defined amount with Razorpay Standard Checkout. Orders are created and
-// payment signatures verified server-side by Postgres functions
-// (supabase/razorpay_workshop_payments.sql) — the Razorpay KEY_SECRET never
-// reaches the browser; only the public KEY_ID (VITE_RAZORPAY_KEY_ID) does.
+// payment signatures verified by Vercel serverless functions in /api, which read
+// RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET from environment variables. The secret
+// never reaches the browser; the public key id is returned by /api/create-order.
 //
 // Persistence: localStorage cache + Supabase sync.
 
@@ -396,6 +396,7 @@ const RAZORPAY_CHECKOUT_SRC = 'https://checkout.razorpay.com/v1/checkout.js';
 const friendlyPaymentError = (message = '') => {
   if (message.includes('RAZORPAY_NOT_CONFIGURED')) return 'Online payment is not set up yet. Please try again later or contact us.';
   if (message.includes('RAZORPAY_AUTH_FAILED')) return 'Payment gateway authentication failed. Please contact us.';
+  if (message.includes('DATABASE_ERROR')) return 'Could not save the payment status. If money was deducted, use "Check Status" or contact us.';
   if (message.includes('AMOUNT_TOO_LOW')) return 'The amount is below the minimum of ₹1 accepted online.';
   if (message.includes('SIGNATURE_MISMATCH') || message.includes('ORDER_MISMATCH'))
     return 'We could not verify this payment. If money was deducted, use "Check Status" or contact us with your Registration ID.';
@@ -424,46 +425,46 @@ export const loadRazorpayCheckout = () => {
   return razorpayScriptPromise;
 };
 
-/**
- * Step 1 — create (or reuse) the Razorpay order for this registration.
- * The server queues the order and returns it within ~1s; we poll until ready.
- * Resolves to { status: 'ready', order_id, amount, currency, key_id } or { status: 'Paid' }.
- */
-export const createRazorpayOrder = async (registrationId) => {
-  let { data, error } = await supabase.rpc('create_workshop_razorpay_order', { p_registration_id: registrationId });
-  const startedAt = Date.now();
-  while (!error && data?.status === 'pending') {
-    if (Date.now() - startedAt > 20000) throw new Error('Payment gateway is taking too long. Please try again.');
-    await new Promise((r) => setTimeout(r, 400));
-    ({ data, error } = await supabase.rpc('get_workshop_razorpay_order', { p_registration_id: registrationId }));
+const postJson = async (path, body) => {
+  let res;
+  try {
+    res = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+  } catch {
+    throw new Error(friendlyPaymentError(''));
   }
-  if (error) throw new Error(friendlyPaymentError(error.message));
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(friendlyPaymentError(`${data.error || ''} ${data.message || ''}`));
   return data;
 };
 
+/** Step 1 — create (or reuse) the Razorpay order: { order_id, amount, currency, key_id } or { status: 'Paid' }. */
+export const createRazorpayOrder = (registrationId) => postJson('/api/create-order', { registration_id: registrationId });
+
 /** Step 3 — send the checkout response to the server for signature verification. */
 export const verifyRazorpayPayment = async (registrationId, response) => {
-  const { error } = await supabase.rpc('verify_workshop_razorpay_payment', {
-    p_registration_id: registrationId,
-    p_razorpay_order_id: response?.razorpay_order_id || '',
-    p_razorpay_payment_id: response?.razorpay_payment_id || '',
-    p_razorpay_signature: response?.razorpay_signature || ''
+  await postJson('/api/verify-payment', {
+    registration_id: registrationId,
+    razorpay_order_id: response?.razorpay_order_id || '',
+    razorpay_payment_id: response?.razorpay_payment_id || '',
+    razorpay_signature: response?.razorpay_signature || ''
   });
-  if (error) throw new Error(friendlyPaymentError(error.message));
   return fetchRegistration(registrationId);
 };
 
 /** Recovery: ask Razorpay (server-side) whether the order was paid, e.g. if the tab closed before verification. */
 export const refreshPaymentStatus = async (registrationId) => {
-  const { error } = await supabase.rpc('refresh_workshop_razorpay_payment', { p_registration_id: registrationId });
-  if (error) throw new Error(friendlyPaymentError(error.message));
+  await postJson('/api/refresh-payment', { registration_id: registrationId });
   return fetchRegistration(registrationId);
 };
 
 export const getPaymentGatewayStatus = async () => {
   try {
-    const { data, error } = await supabase.rpc('get_payment_gateway_status');
-    if (!error && data) return data;
+    const res = await fetch('/api/payment-status');
+    if (res.ok) return await res.json();
   } catch (err) {
     console.warn('Payment gateway status error:', err);
   }

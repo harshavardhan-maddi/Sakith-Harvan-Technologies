@@ -183,4 +183,9 @@ ALTER TABLE public.workshop_registrations ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Allow anon read/write workshop_sessions" ON public.workshop_sessions FOR ALL USING (true) WITH CHECK (true);
 CREATE POLICY "Allow anon read/write workshop_registrations" ON public.workshop_registrations FOR ALL USING (true) WITH CHECK (true);
 
--- Payments: run supabase/razorpay_workshop_payments.sql next (Razorpay orders + server-side signature verification).
+-- Payments (Razorpay): orders are created and signatures verified by the Vercel functions in /api,
+-- using the RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET environment variables. Payment columns:
+ALTER TABLE public.workshop_registrations
+    ADD COLUMN IF NOT EXISTS payment_gateway TEXT,
+    ADD COLUMN IF NOT EXISTS payment_order_id TEXT,
+    ADD COLUMN IF NOT EXISTS gateway_status TEXT;

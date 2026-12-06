@@ -16,9 +16,6 @@ import {
   refreshPaymentStatus
 } from '../../lib/workshopSessionStore';
 
-// Public key only. The KEY_SECRET stays server-side (Supabase Vault).
-const RAZORPAY_KEY_ID = import.meta.env.VITE_RAZORPAY_KEY_ID;
-
 const EMPTY_FORM = { name: '', email: '', mobile: '', college: '', section: '', rollNumber: '' };
 
 const FIELDS = [
@@ -155,7 +152,7 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
       if (!loaded || !window.Razorpay) throw new Error('Could not load the Razorpay checkout. Check your internet connection and try again.');
 
       const checkout = new window.Razorpay({
-        key: RAZORPAY_KEY_ID || order.key_id,
+        key: order.key_id, // public key id from /api/create-order (Vercel env RAZORPAY_KEY_ID)
         order_id: order.order_id,
         amount: order.amount,
         currency: order.currency,
