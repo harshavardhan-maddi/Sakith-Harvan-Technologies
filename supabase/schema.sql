@@ -189,3 +189,6 @@ ALTER TABLE public.workshop_registrations
     ADD COLUMN IF NOT EXISTS payment_gateway TEXT,
     ADD COLUMN IF NOT EXISTS payment_order_id TEXT,
     ADD COLUMN IF NOT EXISTS gateway_status TEXT;
+
+-- Live updates: push workshop session / registration changes to every open device.
+alter publication supabase_realtime add table public.workshop_sessions, public.workshop_registrations;

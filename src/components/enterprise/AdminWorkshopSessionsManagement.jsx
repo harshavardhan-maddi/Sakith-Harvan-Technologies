@@ -6,6 +6,7 @@ import {
 import {
   REGISTRATION_STATUS,
   WORKSHOP_EVENTS,
+  watchWorkshopData,
   getStoredSessions,
   syncSessionsFromCloud,
   saveSession,
@@ -21,7 +22,7 @@ import {
   countSeatsTaken,
   formatINR
 } from '../../lib/workshopSessionStore';
-import { confirmAction, promptAction } from '../../lib/uiDialogs';
+import { confirmAction, promptAction, notify } from '../../lib/uiDialogs';
 
 const EMPTY_SESSION = { id: '', name: '', description: '', duration: '', cost: '', sessionDate: '', mode: 'Offline', venue: '', seats: '', status: 'Open' };
 
@@ -75,7 +76,9 @@ export const AdminWorkshopSessionsManagement = () => {
     const onR = () => setRegistrations(getStoredRegistrations());
     window.addEventListener(WORKSHOP_EVENTS.SESSIONS, onS);
     window.addEventListener(WORKSHOP_EVENTS.REGISTRATIONS, onR);
+    const unwatch = watchWorkshopData();
     return () => {
+      unwatch();
       window.removeEventListener(WORKSHOP_EVENTS.SESSIONS, onS);
       window.removeEventListener(WORKSHOP_EVENTS.REGISTRATIONS, onR);
     };
@@ -101,22 +104,35 @@ export const AdminWorkshopSessionsManagement = () => {
     if (editing.cost === '' || isNaN(cost) || cost < 0) return setFormError('Enter a valid cost (0 for a free session).');
     if (editing.seats !== '' && (isNaN(Number(editing.seats)) || Number(editing.seats) < 1)) return setFormError('Seats must be a positive number, or leave empty for unlimited.');
     setSaving(true);
-    await saveSession({ ...editing, name: editing.name.trim(), duration: editing.duration.trim(), cost, seats: editing.seats === '' ? '' : Number(editing.seats) });
-    setSaving(false);
-    setEditing(null);
-    flash('Workshop session saved.');
+    try {
+      await saveSession({ ...editing, name: editing.name.trim(), duration: editing.duration.trim(), cost, seats: editing.seats === '' ? '' : Number(editing.seats) });
+      setEditing(null);
+      flash('Workshop session saved and published to all devices.');
+    } catch (err) {
+      setFormError(err.message);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleDeleteSession = async (s) => {
     const regs = countSeatsTaken(s.id, registrations);
     const warn = regs > 0 ? `\n\n${regs} student registration(s) exist for this session and will remain in the Registrations list.` : '';
     if (!await confirmAction(`Delete workshop session "${s.name}"?${warn}`, { title: 'Delete session', confirmLabel: 'Delete', danger: true })) return;
-    await deleteSession(s.id);
-    flash('Session deleted.');
+    try {
+      await deleteSession(s.id);
+      flash('Session deleted.');
+    } catch (err) {
+      notify(err.message, { title: 'Not deleted' });
+    }
   };
 
   const toggleStatus = async (s) => {
-    await saveSession({ ...s, status: s.status === 'Open' ? 'Closed' : 'Open' });
+    try {
+      await saveSession({ ...s, status: s.status === 'Open' ? 'Closed' : 'Open' });
+    } catch (err) {
+      notify(err.message, { title: 'Not updated' });
+    }
   };
 
   /* ---------------- Registrations ---------------- */
@@ -130,23 +146,35 @@ export const AdminWorkshopSessionsManagement = () => {
 
   const handleVerify = async (r) => {
     if (!await confirmAction(`Mark payment of ${formatINR(r.amount)} by ${r.name} as received?`)) return;
-    const u = await verifyPayment(r.id);
-    if (viewing?.id === r.id) setViewing(u);
-    flash(`Payment verified for ${r.name}.`);
+    try {
+      const u = await verifyPayment(r.id);
+      if (viewing?.id === r.id) setViewing(u);
+      flash(`Payment verified for ${r.name}.`);
+    } catch (err) {
+      notify(err.message, { title: 'Not updated' });
+    }
   };
 
   const handleReject = async (r) => {
     const note = await promptAction('Reason (shown to the student):', 'Payment could not be verified. Please pay again.');
     if (note === null) return;
-    const u = await rejectPayment(r.id, note.trim());
-    if (viewing?.id === r.id) setViewing(u);
-    flash(`Payment rejected for ${r.name}. They can resubmit.`);
+    try {
+      const u = await rejectPayment(r.id, note.trim());
+      if (viewing?.id === r.id) setViewing(u);
+      flash(`Payment rejected for ${r.name}. They can resubmit.`);
+    } catch (err) {
+      notify(err.message, { title: 'Not updated' });
+    }
   };
 
   const handleDeleteRegistration = async (r) => {
     const paidNote = r.status === REGISTRATION_STATUS.PAID ? '\n\nThis student has already paid. Deleting does not refund the payment.' : '';
     if (!await confirmAction(`Permanently delete registration ${r.id} (${r.name})? This frees their seat.${paidNote}`, { title: 'Delete registration', confirmLabel: 'Delete', danger: true })) return;
-    await deleteRegistration(r.id);
+    try {
+      await deleteRegistration(r.id);
+    } catch (err) {
+      return notify(err.message, { title: 'Not deleted' });
+    }
     setSelected((prev) => prev.filter((id) => id !== r.id));
     if (viewing?.id === r.id) setViewing(null);
     flash('Registration deleted.');
@@ -163,10 +191,18 @@ export const AdminWorkshopSessionsManagement = () => {
     const paid = targets.filter((r) => r.status === REGISTRATION_STATUS.PAID).length;
     const paidNote = paid ? `\n\n${paid} of them have already paid. Deleting does not refund payments.` : '';
     if (!await confirmAction(`Permanently delete ${targets.length} registration(s)? This frees their seats.${paidNote}`, { title: 'Delete registrations', confirmLabel: `Delete ${targets.length}`, danger: true })) return;
-    for (const r of targets) await deleteRegistration(r.id);
+    let deleted = 0;
+    try {
+      for (const r of targets) {
+        await deleteRegistration(r.id);
+        deleted += 1;
+      }
+    } catch (err) {
+      notify(`${deleted} of ${targets.length} deleted. ${err.message}`, { title: 'Delete stopped' });
+    }
     setSelected([]);
     if (targets.some((r) => r.id === viewing?.id)) setViewing(null);
-    flash(`${targets.length} registration(s) deleted.`);
+    if (deleted === targets.length) flash(`${deleted} registration(s) deleted.`);
   };
 
   /* ---------------- Razorpay ---------------- */

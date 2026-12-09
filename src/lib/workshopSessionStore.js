@@ -63,19 +63,6 @@ const writeLocal = (key, value, eventName) => {
   if (eventName) window.dispatchEvent(new CustomEvent(eventName, { detail: value }));
 };
 
-// Merge cloud rows with local rows: keep the most recently updated copy per id,
-// and keep local-only rows (e.g. created while offline) so nothing is lost.
-const mergeById = (cloud, local) => {
-  const map = new Map();
-  [...local, ...cloud].forEach((item) => {
-    const existing = map.get(item.id);
-    if (!existing || new Date(item.updatedAt || 0) >= new Date(existing.updatedAt || 0)) {
-      map.set(item.id, item);
-    }
-  });
-  return Array.from(map.values());
-};
-
 /* ------------------------------------------------------------------ */
 /* Row mappers (camelCase app <-> snake_case Supabase)                 */
 /* ------------------------------------------------------------------ */
@@ -165,14 +152,18 @@ const rowToRegistration = (r) => ({
   updatedAt: r.updated_at || r.created_at
 });
 
-const cloudUpsert = async (table, row) => {
+// Writes must reach the database, otherwise other devices never see them.
+const CLOUD_WRITE_ERROR = 'Could not save to the database. Please check your internet connection and try again.';
+const cloudWrite = async (run) => {
+  let error;
   try {
-    const { error } = await supabase.from(table).upsert([row], { onConflict: 'id' });
-    if (error) console.warn(`Supabase ${table} upsert warning:`, error.message);
-    return !error;
+    ({ error } = await run());
   } catch (err) {
-    console.warn(`Supabase ${table} connection error:`, err);
-    return false;
+    error = err;
+  }
+  if (error) {
+    console.warn('Supabase write error:', error.message || error);
+    throw new Error(CLOUD_WRITE_ERROR);
   }
 };
 
@@ -202,10 +193,11 @@ const saveSessionsLocal = (list) => writeLocal(KEYS.SESSIONS, list, WORKSHOP_EVE
 
 export const syncSessionsFromCloud = async () => {
   const rows = await cloudFetchAll('workshop_sessions');
-  if (!rows) return getStoredSessions();
-  const merged = mergeById(rows.map(rowToSession), getStoredSessions());
-  saveSessionsLocal(merged);
-  return merged;
+  if (!rows) return getStoredSessions(); // offline: show the last copy we had
+  // The database is the source of truth, so every device shows the same sessions.
+  const list = rows.map(rowToSession).sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  saveSessionsLocal(list);
+  return list;
 };
 
 export const saveSession = async (session) => {
@@ -220,20 +212,15 @@ export const saveSession = async (session) => {
     createdAt: existing?.createdAt || now,
     updatedAt: now
   };
+  await cloudWrite(() => supabase.from('workshop_sessions').upsert([sessionToRow(item)], { onConflict: 'id' }));
   const updated = existing ? list.map((s) => (s.id === item.id ? item : s)) : [item, ...list];
   saveSessionsLocal(updated);
-  await cloudUpsert('workshop_sessions', sessionToRow(item));
   return item;
 };
 
 export const deleteSession = async (id) => {
+  await cloudWrite(() => supabase.from('workshop_sessions').delete().eq('id', id));
   saveSessionsLocal(getStoredSessions().filter((s) => s.id !== id));
-  try {
-    const { error } = await supabase.from('workshop_sessions').delete().eq('id', id);
-    if (error) console.warn('Supabase delete workshop session warning:', error.message);
-  } catch (err) {
-    console.warn('Supabase connection error:', err);
-  }
 };
 
 /* ------------------------------------------------------------------ */
@@ -254,11 +241,10 @@ const upsertRegistrationLocal = (item) => {
 
 export const syncRegistrationsFromCloud = async () => {
   const rows = await cloudFetchAll('workshop_registrations');
-  if (!rows) return getStoredRegistrations();
-  const merged = mergeById(rows.map(rowToRegistration), getStoredRegistrations())
-    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-  saveRegistrationsLocal(merged);
-  return merged;
+  if (!rows) return getStoredRegistrations(); // offline: show the last copy we had
+  const list = rows.map(rowToRegistration).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  saveRegistrationsLocal(list);
+  return list;
 };
 
 // Fetch one registration fresh from the cloud (falls back to local cache).
@@ -298,7 +284,7 @@ export const checkDuplicateRegistration = async (sessionId, details) => {
   let pool = getStoredRegistrations();
   try {
     const { data, error } = await supabase.from('workshop_registrations').select('*').eq('session_id', sessionId);
-    if (!error && Array.isArray(data)) pool = mergeById(data.map(rowToRegistration), pool);
+    if (!error && Array.isArray(data)) pool = data.map(rowToRegistration);
   } catch (err) {
     console.warn('Supabase duplicate check error:', err);
   }
@@ -339,8 +325,9 @@ export const createLockedRegistration = async (session, details) => {
     createdAt: now,
     updatedAt: now
   };
+  // Must be in the database: payment and the admin panel both read it from there.
+  await cloudWrite(() => supabase.from('workshop_registrations').insert([registrationToRow(registration)]));
   upsertRegistrationLocal(registration);
-  await cloudUpsert('workshop_registrations', registrationToRow(registration));
   return registration;
 };
 
@@ -359,16 +346,10 @@ const updateRegistration = async (id, patch) => {
   const allowed = ['status', 'utr', 'paymentSubmittedAt', 'verifiedAt', 'adminNote'];
   const safePatch = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
   const updated = { ...current, ...safePatch, updatedAt: new Date().toISOString() };
+  await cloudWrite(() =>
+    supabase.from('workshop_registrations').update(registrationToRow({ ...safePatch, updatedAt: updated.updatedAt })).eq('id', id)
+  );
   upsertRegistrationLocal(updated);
-  try {
-    const { error } = await supabase
-      .from('workshop_registrations')
-      .update(registrationToRow({ ...safePatch, updatedAt: updated.updatedAt }))
-      .eq('id', id);
-    if (error) console.warn('Supabase registration update warning:', error.message);
-  } catch (err) {
-    console.warn('Supabase connection error:', err);
-  }
   return updated;
 };
 
@@ -379,13 +360,54 @@ export const rejectPayment = (id, note) =>
   updateRegistration(id, { status: REGISTRATION_STATUS.REJECTED, adminNote: note || 'Payment could not be verified. Please pay again.' });
 
 export const deleteRegistration = async (id) => {
+  await cloudWrite(() => supabase.from('workshop_registrations').delete().eq('id', id));
   saveRegistrationsLocal(getStoredRegistrations().filter((r) => r.id !== id));
-  try {
-    const { error } = await supabase.from('workshop_registrations').delete().eq('id', id);
-    if (error) console.warn('Supabase delete registration warning:', error.message);
-  } catch (err) {
-    console.warn('Supabase connection error:', err);
+};
+
+/* ------------------------------------------------------------------ */
+/* LIVE UPDATES across devices                                         */
+/* ------------------------------------------------------------------ */
+// Any change made on another device (admin adds a session, a student registers or pays)
+// is pushed through Supabase Realtime; we also re-check when the tab regains focus and
+// every 30 seconds as a fallback. Returns an unsubscribe function.
+let watchers = 0;
+let stopWatching = null;
+
+export const watchWorkshopData = () => {
+  watchers += 1;
+  if (watchers === 1) {
+    let timer = null;
+    const resync = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        syncSessionsFromCloud();
+        syncRegistrationsFromCloud();
+      }, 300);
+    };
+    const channel = supabase
+      .channel('workshop_live_updates')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'workshop_sessions' }, resync)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'workshop_registrations' }, resync)
+      .subscribe();
+    const onVisible = () => document.visibilityState === 'visible' && resync();
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', resync);
+    const poll = setInterval(() => document.visibilityState === 'visible' && resync(), 30000);
+    stopWatching = () => {
+      clearTimeout(timer);
+      clearInterval(poll);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', resync);
+      supabase.removeChannel(channel);
+    };
   }
+  return () => {
+    watchers -= 1;
+    if (watchers === 0 && stopWatching) {
+      stopWatching();
+      stopWatching = null;
+    }
+  };
 };
 
 /* ------------------------------------------------------------------ */

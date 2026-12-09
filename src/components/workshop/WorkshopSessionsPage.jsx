@@ -7,7 +7,8 @@ import {
   syncRegistrationsFromCloud,
   countSeatsTaken,
   findRegistration,
-  WORKSHOP_EVENTS
+  WORKSHOP_EVENTS,
+  watchWorkshopData
 } from '../../lib/workshopSessionStore';
 import { WorkshopRegistrationModal } from './WorkshopRegistrationModal';
 
@@ -42,7 +43,9 @@ export const WorkshopSessionsPage = () => {
     const onRegs = () => setRegistrations(getStoredRegistrations());
     window.addEventListener(WORKSHOP_EVENTS.SESSIONS, onSessions);
     window.addEventListener(WORKSHOP_EVENTS.REGISTRATIONS, onRegs);
+    const unwatch = watchWorkshopData();
     return () => {
+      unwatch();
       window.removeEventListener(WORKSHOP_EVENTS.SESSIONS, onSessions);
       window.removeEventListener(WORKSHOP_EVENTS.REGISTRATIONS, onRegs);
     };

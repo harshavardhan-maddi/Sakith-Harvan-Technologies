@@ -132,7 +132,7 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
       setStep(reg.status === REGISTRATION_STATUS.PAID ? 4 : 3);
     } catch (err) {
       console.error(err);
-      setErrorMsg('Could not lock your registration. Please try again.');
+      setErrorMsg(err?.message || 'Could not lock your registration. Please try again.');
     } finally {
       setBusy(false);
     }
