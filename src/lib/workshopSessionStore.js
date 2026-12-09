@@ -115,6 +115,11 @@ const REGISTRATION_FIELD_MAP = {
   paymentSubmittedAt: 'payment_submitted_at',
   verifiedAt: 'verified_at',
   adminNote: 'admin_note',
+  paymentType: 'payment_type',
+  paymentApp: 'payment_app',
+  receiverName: 'receiver_name',
+  receiverNumber: 'receiver_number',
+  addedByAdmin: 'added_by_admin',
   createdAt: 'created_at',
   updatedAt: 'updated_at'
 };
@@ -148,6 +153,11 @@ const rowToRegistration = (r) => ({
   paymentGateway: r.payment_gateway || '',
   paymentOrderId: r.payment_order_id || '',
   gatewayStatus: r.gateway_status || '',
+  paymentType: r.payment_type || '',
+  paymentApp: r.payment_app || '',
+  receiverName: r.receiver_name || '',
+  receiverNumber: r.receiver_number || '',
+  addedByAdmin: !!r.added_by_admin,
   createdAt: r.created_at,
   updatedAt: r.updated_at || r.created_at
 });
@@ -326,6 +336,47 @@ export const createLockedRegistration = async (session, details) => {
     updatedAt: now
   };
   // Must be in the database: payment and the admin panel both read it from there.
+  await cloudWrite(() => supabase.from('workshop_registrations').insert([registrationToRow(registration)]));
+  upsertRegistrationLocal(registration);
+  return registration;
+};
+
+export const PAYMENT_APPS = ['PhonePe', 'Paytm', 'Google Pay', 'BHIM / UPI QR Code', 'Bank Transfer', 'Other'];
+
+/**
+ * Admin adds a registration on behalf of a student who already paid (cash or UPI app).
+ * payment = { type: 'Offline' | 'Online', app, receiverName, receiverNumber, reference }
+ */
+export const createAdminRegistration = async (session, details, payment) => {
+  const now = new Date().toISOString();
+  const online = payment.type === 'Online';
+  const registration = {
+    id: generateRegistrationId(),
+    sessionId: session.id,
+    sessionName: session.name,
+    sessionDuration: session.duration,
+    amount: Number(session.cost) || 0,
+    name: details.name.trim(),
+    email: details.email.trim().toLowerCase(),
+    mobile: normalizeMobile(details.mobile),
+    college: details.college.trim(),
+    section: details.section.trim(),
+    rollNumber: details.rollNumber.trim().toUpperCase(),
+    locked: true,
+    lockedAt: now,
+    status: REGISTRATION_STATUS.PAID,
+    utr: (payment.reference || '').trim(),
+    paymentSubmittedAt: now,
+    verifiedAt: now,
+    adminNote: '',
+    paymentType: online ? 'Online' : 'Offline',
+    paymentApp: online ? payment.app.trim() : '',
+    receiverName: payment.receiverName.trim(),
+    receiverNumber: online ? normalizeMobile(payment.receiverNumber) : '',
+    addedByAdmin: true,
+    createdAt: now,
+    updatedAt: now
+  };
   await cloudWrite(() => supabase.from('workshop_registrations').insert([registrationToRow(registration)]));
   upsertRegistrationLocal(registration);
   return registration;

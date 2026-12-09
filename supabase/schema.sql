@@ -192,3 +192,11 @@ ALTER TABLE public.workshop_registrations
 
 -- Live updates: push workshop session / registration changes to every open device.
 alter publication supabase_realtime add table public.workshop_sessions, public.workshop_registrations;
+
+-- Manual (admin-added) payments: offline cash or online via a UPI app.
+alter table public.workshop_registrations
+  add column if not exists payment_type text,
+  add column if not exists payment_app text,
+  add column if not exists receiver_name text,
+  add column if not exists receiver_number text,
+  add column if not exists added_by_admin boolean default false;

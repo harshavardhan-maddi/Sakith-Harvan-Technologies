@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   X, Lock, ShieldCheck, ArrowRight, ArrowLeft,
-  CheckCircle2, Copy, Check, AlertCircle, Clock, IndianRupee, Loader2, CreditCard, RefreshCw
+  CheckCircle2, Download, Copy, Check, AlertCircle, Clock, IndianRupee, Loader2, CreditCard, RefreshCw
 } from 'lucide-react';
 import {
   REGISTRATION_STATUS,
@@ -15,6 +15,7 @@ import {
   verifyRazorpayPayment,
   refreshPaymentStatus
 } from '../../lib/workshopSessionStore';
+import { downloadWorkshopReceipt } from '../../lib/workshopReceipt';
 
 const EMPTY_FORM = { name: '', email: '', mobile: '', college: '', section: '', rollNumber: '' };
 
@@ -43,6 +44,29 @@ const stepForRegistration = (reg) => {
 export const WorkshopRegistrationModal = ({ session, existingRegistration, onClose, onRegistered }) => {
   const [registration, setRegistration] = useState(existingRegistration || null);
   const [step, setStep] = useState(() => stepForRegistration(existingRegistration));
+  const [receiptBusy, setReceiptBusy] = useState(false);
+  const autoReceiptDone = React.useRef(existingRegistration?.status === REGISTRATION_STATUS.PAID);
+
+  const handleDownloadReceipt = async () => {
+    if (!registration) return;
+    setReceiptBusy(true);
+    try {
+      await downloadWorkshopReceipt(registration);
+    } catch (err) {
+      console.warn('Receipt error:', err);
+      setErrorMsg('Could not create the receipt. Please try again.');
+    } finally {
+      setReceiptBusy(false);
+    }
+  };
+
+  // Right after a successful payment, download the receipt once automatically.
+  useEffect(() => {
+    if (step === 4 && registration?.status === REGISTRATION_STATUS.PAID && Number(registration.amount) > 0 && !autoReceiptDone.current) {
+      autoReceiptDone.current = true;
+      handleDownloadReceipt();
+    }
+  }, [step, registration]);
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
   const [confirmed, setConfirmed] = useState(false);
@@ -436,6 +460,12 @@ export const WorkshopRegistrationModal = ({ session, existingRegistration, onClo
                 </div>
               ))}
             </div>
+            {registration.status === REGISTRATION_STATUS.PAID && (
+              <button onClick={handleDownloadReceipt} disabled={receiptBusy} className="btn-cyan w-full text-xs py-3 font-semibold cursor-pointer disabled:opacity-60">
+                {receiptBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                <span>Download Payment Receipt (PDF)</span>
+              </button>
+            )}
             <button onClick={onClose} className="btn-secondary w-full text-xs py-3 cursor-pointer">
               <span>Close</span>
             </button>
