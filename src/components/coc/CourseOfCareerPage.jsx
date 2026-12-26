@@ -1,122 +1,18 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ChevronRight, RotateCcw, Loader2, CheckCircle2, Info } from 'lucide-react';
 import {
   getStoredCOCCourses,
   submitCourseInterest,
+  saveQuizResult,
   isValidInterestEmail,
   isValidInterestMobile
 } from '../../lib/cocStore';
 import { buildCareerPath } from '../../lib/careerPath';
+import { QUESTIONS } from '../../lib/cocQuestions';
 import { CocLanding, CourseCard, courseName } from './CocLanding';
 import { useReveal } from './coc3d';
 import { SuccessTick } from '../hackathons/SuccessTick';
 import { MarqueeAnnouncement } from '../common/MarqueeAnnouncement';
-
-const QUESTIONS = [
-  {
-    id: 'branch',
-    question: 'What are you studying?',
-    options: [
-      { label: 'CSE', value: 'CSE' },
-      { label: 'AI & ML', value: 'AIML' },
-      { label: 'Data Science / AI & DS', value: 'Data Science' },
-      { label: 'Cyber Security', value: 'Cyber Security' },
-      { label: 'IoT', value: 'IOT' },
-      { label: 'ECE, EEE, Mech, Civil or other engineering', value: 'Other Engineering' },
-      { label: 'BCA, B.Sc, MCA or another degree', value: 'BCA / Degree' }
-    ]
-  },
-  {
-    id: 'year',
-    question: 'Which year are you in?',
-    options: [
-      { label: '1st year', value: '1st Year' },
-      { label: '2nd year', value: '2nd Year' },
-      { label: '3rd year', value: '3rd Year' },
-      { label: '4th year', value: '4th Year' },
-      { label: 'Graduated', value: 'Graduate' }
-    ]
-  },
-  {
-    id: 'codingLevel',
-    question: 'How comfortable are you with coding?',
-    options: [
-      { label: 'I have never written code', value: 'Beginner' },
-      { label: 'I know basic syntax (C, Java or Python)', value: 'Syntax Basics' },
-      { label: 'I have written college lab programs', value: 'Lab Level' },
-      { label: 'I can write logic on my own', value: 'Intermediate' }
-    ]
-  },
-  {
-    id: 'passionDomain',
-    question: 'Which area interests you most?',
-    options: [
-      { label: 'Web development (full stack)', value: 'FSD' },
-      { label: 'AI & machine learning', value: 'AI&ML' },
-      { label: 'Cyber security', value: 'Cyber Security' },
-      { label: 'Data structures & algorithms', value: 'DSA' },
-      { label: 'Cloud & DevOps', value: 'DevOps' },
-      { label: 'A complete one-year program', value: '1Year Flagship' }
-    ]
-  },
-  {
-    id: 'biggestObstacle',
-    question: 'What is holding you back right now?',
-    options: [
-      { label: 'I do not know what to learn first', value: 'No Roadmap' },
-      { label: 'College is too theoretical', value: 'Theoretical College' },
-      { label: 'I have no projects to show', value: 'Empty Portfolio' },
-      { label: 'I am worried about placements', value: 'Placement Fear' }
-    ]
-  },
-  {
-    id: 'weeklyHours',
-    question: 'How many hours a week can you give alongside college?',
-    options: [
-      { label: '4–6 hours', value: '4-6 Hours' },
-      { label: '8–10 hours', value: '8-10 Hours' },
-      { label: '12 hours or more', value: '12+ Hours' }
-    ]
-  },
-  {
-    id: 'projectExperience',
-    question: 'What have you built so far?',
-    options: [
-      { label: 'Nothing yet', value: 'None' },
-      { label: 'Projects by following tutorials', value: 'Tutorial Clones' },
-      { label: 'A mini project of my own', value: 'Mini Project' },
-      { label: 'An app that is live on the internet', value: 'Deployed Apps' }
-    ]
-  },
-  {
-    id: 'targetTimeline',
-    question: 'When do you want to be job-ready?',
-    options: [
-      { label: 'In 3–6 months', value: '3-6 Months' },
-      { label: 'In about a year', value: '1 Year' },
-      { label: 'By the end of college', value: 'Full College' }
-    ]
-  },
-  {
-    id: 'learningStyle',
-    question: 'How do you learn best?',
-    options: [
-      { label: 'Building first, theory after', value: 'Project First' },
-      { label: 'Step by step with a mentor', value: 'Mentor Guided' },
-      { label: 'Working on real tasks', value: 'Internship Driven' }
-    ]
-  },
-  {
-    id: 'dreamGoal',
-    question: 'What would you like to become?',
-    options: [
-      { label: 'Software developer at a product company', value: 'Product SDE' },
-      { label: 'AI / ML engineer', value: 'AI Engineer' },
-      { label: 'Cyber security analyst', value: 'Cyber Specialist' },
-      { label: 'Founder of my own product', value: 'SaaS Founder' }
-    ]
-  }
-];
 
 const YEAR_OPTIONS = ['1st Year', '2nd Year', '3rd Year', '4th Year', 'Graduate'];
 const CALL_TIMES = ['Any time', 'Morning (9 AM – 12 PM)', 'Afternoon (12 – 4 PM)', 'Evening (4 – 8 PM)'];
@@ -129,8 +25,10 @@ export const CourseOfCareerPage = () => {
       return [];
     }
   });
-  // 'landing' | 'quiz' | 'path' | 'interest' | 'done'
+  // 'landing' | 'name' | 'quiz' | 'path' | 'interest' | 'done'
   const [view, setView] = useState('landing');
+  const [studentName, setStudentName] = useState('');
+  const savedRef = useRef(false);
   const [qIndex, setQIndex] = useState(0);
   const [answers, setAnswers] = useState({});
   const [interestCourse, setInterestCourse] = useState(null);
@@ -148,8 +46,17 @@ export const CourseOfCareerPage = () => {
   const startQuiz = () => {
     setAnswers({});
     setQIndex(0);
-    setView('quiz');
+    savedRef.current = false;
+    setView(studentName ? 'quiz' : 'name');
   };
+
+  // Save each finished quiz (name, answers and the generated path) for the admin.
+  useEffect(() => {
+    if (view === 'path' && path && !savedRef.current) {
+      savedRef.current = true;
+      saveQuizResult({ name: studentName, answers, path });
+    }
+  }, [view, path, studentName, answers]);
 
   const answer = (id, value) => {
     setAnswers((prev) => ({ ...prev, [id]: value }));
@@ -173,12 +80,23 @@ export const CourseOfCareerPage = () => {
         </div>
       )}
 
+      {view === 'name' && (
+        <NameView
+          initial={studentName}
+          onStart={(n) => {
+            setStudentName(n);
+            setView('quiz');
+          }}
+          onBack={() => setView('landing')}
+        />
+      )}
+
       {view === 'quiz' && (
         <QuizView
           index={qIndex}
           answers={answers}
           onAnswer={answer}
-          onBack={() => (qIndex > 0 ? setQIndex(qIndex - 1) : setView('landing'))}
+          onBack={() => (qIndex > 0 ? setQIndex(qIndex - 1) : setView('name'))}
           onExit={() => setView('landing')}
         />
       )}
@@ -186,6 +104,7 @@ export const CourseOfCareerPage = () => {
       {view === 'path' && path && (
         <PathView
           path={path}
+          name={studentName}
           answers={answers}
           onRetake={startQuiz}
           onInterested={(c) => openInterest(c, 'path')}
@@ -198,6 +117,7 @@ export const CourseOfCareerPage = () => {
           courses={courses}
           initialCourse={interestCourse}
           answers={answers}
+          studentName={studentName}
           careerRole={path?.role || ''}
           onBack={() => setView(backTo)}
           onDone={(result) => {
@@ -210,6 +130,54 @@ export const CourseOfCareerPage = () => {
       {view === 'done' && submitted && (
         <DoneView submitted={submitted} onHome={() => setView('landing')} />
       )}
+    </div>
+  );
+};
+
+/* ------------------------------------------------------------------ */
+/* Name step                                                           */
+/* ------------------------------------------------------------------ */
+const NameView = ({ initial, onStart, onBack }) => {
+  const [name, setName] = useState(initial);
+  const [error, setError] = useState('');
+  const submit = (e) => {
+    e.preventDefault();
+    const n = name.trim().replace(/\s+/g, ' ');
+    if (n.length < 2) {
+      setError('Please enter your name.');
+      return;
+    }
+    onStart(n);
+  };
+  return (
+    <div className="coc-view coc-dark coc-quiz-bg min-h-screen pt-12 pb-20 px-4 sm:px-6">
+      <div className="max-w-xl w-full mx-auto space-y-6">
+        <button type="button" onClick={onBack} className="text-sm text-slate-300 hover:text-white flex items-center gap-1.5 cursor-pointer">
+          <ArrowLeft className="w-4 h-4" /> Back
+        </button>
+        <form onSubmit={submit} noValidate className="coc-q coc-q-card space-y-5">
+          <div className="space-y-2">
+            <h2 className="text-2xl sm:text-3xl font-bold text-white leading-snug">Before we start, what is your name?</h2>
+            <p className="text-sm text-slate-300">We will use it on your career path.</p>
+          </div>
+          <input
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value.slice(0, 60));
+              setError('');
+            }}
+            autoFocus
+            autoComplete="name"
+            placeholder="Your full name"
+            aria-label="Your name"
+            className="coc-input coc-input-lg"
+          />
+          {error && <p className="text-sm font-semibold text-red-300">{error}</p>}
+          <button type="submit" className="coc-btn-primary w-full">
+            Start the questions <ArrowRight className="w-5 h-5 coc-btn-arrow" />
+          </button>
+        </form>
+      </div>
     </div>
   );
 };
@@ -262,7 +230,7 @@ const QuizView = ({ index, answers, onAnswer, onBack, onExit }) => {
 /* ------------------------------------------------------------------ */
 /* Career path                                                         */
 /* ------------------------------------------------------------------ */
-const PathView = ({ path, answers, onRetake, onInterested, onHome }) => {
+const PathView = ({ path, name, answers, onRetake, onInterested, onHome }) => {
   const profile = [answers.branch, answers.year === 'Graduate' ? 'Graduated' : answers.year, `${path.hoursPerWeek.replace(' Hours', ' hrs')} a week`]
     .filter(Boolean)
     .join(' · ');
@@ -279,7 +247,7 @@ const PathView = ({ path, answers, onRetake, onInterested, onHome }) => {
         </div>
 
         <div className="coc-dark coc-score" data-reveal>
-          <p className="text-sm font-semibold text-blue-300">Your career path</p>
+          <p className="text-sm font-semibold text-blue-300">{name ? `${name.split(' ')[0]}, your career path` : 'Your career path'}</p>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-white mt-1">{path.role}</h1>
           <p className="text-sm text-slate-300 mt-2">{profile}</p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-6">
@@ -375,9 +343,9 @@ const Field = ({ label, error, children }) => (
   </label>
 );
 
-const InterestView = ({ courses, initialCourse, answers, careerRole, onBack, onDone }) => {
+const InterestView = ({ courses, initialCourse, answers, studentName, careerRole, onBack, onDone }) => {
   const [form, setForm] = useState({
-    name: '',
+    name: studentName || '',
     mobile: '',
     email: '',
     college: '',

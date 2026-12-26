@@ -524,10 +524,55 @@ export const submitCourseInterest = async (form) => {
   return rowToInterest(row);
 };
 
+const isQuizRow = (r) => r?.payment_details?.kind === 'quiz';
+
 export const fetchCourseInterests = async () => {
   const { data, error } = await supabase.from('coc_enrollments').select('*').order('created_at', { ascending: false });
   if (error) throw new Error('Could not load interest forms. Please try again.');
-  return (data || []).map(rowToInterest);
+  return (data || []).filter((r) => !isQuizRow(r)).map(rowToInterest);
+};
+
+/* ------------------------------------------------------------------ */
+/* CAREER PATH QUIZ RESULTS (also stored in coc_enrollments)           */
+/* ------------------------------------------------------------------ */
+export const saveQuizResult = async ({ name, answers, path }) => {
+  const row = {
+    id: `COC-QZ-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
+    student_id: null,
+    student_name: name.trim(),
+    student_email: null,
+    course_id: path.recommendations[0]?.course.id || null,
+    status: 'Quiz',
+    payment_details: {
+      kind: 'quiz',
+      answers,
+      role: path.role,
+      domain: path.domain,
+      months: path.months,
+      stages: path.stages.map((s) => `${s.when}: ${s.title}`),
+      recommended: path.recommendations.map((r) => r.course.shortTitle || r.course.title)
+    },
+    created_at: new Date().toISOString()
+  };
+  const { error } = await supabase.from('coc_enrollments').insert([row]);
+  if (error) console.warn('Quiz result save error:', error.message);
+  return !error;
+};
+
+export const fetchQuizResults = async () => {
+  const { data, error } = await supabase.from('coc_enrollments').select('*').order('created_at', { ascending: false });
+  if (error) throw new Error('Could not load quiz results. Please try again.');
+  return (data || []).filter(isQuizRow).map((r) => ({
+    id: r.id,
+    name: r.student_name || '',
+    createdAt: r.created_at,
+    answers: r.payment_details.answers || {},
+    role: r.payment_details.role || '',
+    domain: r.payment_details.domain || '',
+    months: r.payment_details.months || '',
+    stages: r.payment_details.stages || [],
+    recommended: r.payment_details.recommended || []
+  }));
 };
 
 export const updateCourseInterestStatus = async (id, status) => {

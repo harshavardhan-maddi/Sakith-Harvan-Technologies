@@ -1179,3 +1179,4 @@ main section:not(#hero) {
   [data-reveal] { opacity: 1 !important; transform: none !important; transition: none !important; }
   .coc-tilt, .coc-tilt:hover { transform: none !important; }
 }
+.coc-input.coc-input-lg { font-size: 17px; padding: 14px 16px; }

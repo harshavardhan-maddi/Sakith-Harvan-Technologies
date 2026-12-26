@@ -5,10 +5,12 @@ import {
   updateCOCCourseDetails,
   INTEREST_STATUSES,
   fetchCourseInterests,
+  fetchQuizResults,
   updateCourseInterestStatus,
   deleteCourseInterest
 } from '../../lib/cocStore';
 import { confirmAction, notify } from '../../lib/uiDialogs';
+import { answerLabel } from '../../lib/cocQuestions';
 
 const STATUS_STYLE = {
   New: 'bg-blue-50 text-blue-800 border-blue-200',
@@ -19,10 +21,34 @@ const STATUS_STYLE = {
 
 const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
+const downloadCsv = (filename, head, rows) => {
+  const csv = [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
+const ANSWER_LABELS = [
+  ['branch', 'Studying'],
+  ['year', 'Year'],
+  ['codingLevel', 'Coding level'],
+  ['passionDomain', 'Interest'],
+  ['biggestObstacle', 'Holding back'],
+  ['weeklyHours', 'Hours a week'],
+  ['projectExperience', 'Built so far'],
+  ['targetTimeline', 'Job-ready by'],
+  ['learningStyle', 'Learns best'],
+  ['dreamGoal', 'Goal']
+];
+const fmtDate = (d) => (d ? new Date(d).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '');
+
 export const AdminCOCManagement = () => {
   const [courses, setCourses] = useState(() => getStoredCOCCourses());
   const [subTab, setSubTab] = useState('interests'); // 'interests' | 'courses'
   const [interests, setInterests] = useState([]);
+  const [quizzes, setQuizzes] = useState([]);
+  const [openQuiz, setOpenQuiz] = useState('');
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [busyId, setBusyId] = useState('');
@@ -34,7 +60,9 @@ export const AdminCOCManagement = () => {
     setLoading(true);
     setLoadError('');
     try {
-      setInterests(await fetchCourseInterests());
+      const [i, q] = await Promise.all([fetchCourseInterests(), fetchQuizResults()]);
+      setInterests(i);
+      setQuizzes(q);
     } catch (err) {
       setLoadError(err.message);
     } finally {
@@ -60,13 +88,14 @@ export const AdminCOCManagement = () => {
     }
   };
 
-  const remove = async (item) => {
-    const ok = await confirmAction(`Delete the interest form from ${item.name}?`, { title: 'Delete', confirmLabel: 'Delete', danger: true });
+  const remove = async (item, what = 'the interest form') => {
+    const ok = await confirmAction(`Delete ${what} from ${item.name}?`, { title: 'Delete', confirmLabel: 'Delete', danger: true });
     if (!ok) return;
     setBusyId(item.id);
     try {
       await deleteCourseInterest(item.id);
       setInterests((list) => list.filter((i) => i.id !== item.id));
+      setQuizzes((list) => list.filter((i) => i.id !== item.id));
     } catch (err) {
       notify(err.message);
     } finally {
@@ -85,14 +114,20 @@ export const AdminCOCManagement = () => {
   const exportCsv = () => {
     const head = ['Date', 'Name', 'Mobile', 'Email', 'Course', 'College', 'Branch', 'Year', 'Best time', 'Career path', 'Message', 'Status'];
     const rows = filtered.map((i) => [
-      i.createdAt ? new Date(i.createdAt).toLocaleString('en-IN') : '',
-      i.name, i.mobile, i.email, i.courseTitle, i.college, i.branch, i.year, i.callTime, i.careerRole, i.message, i.status
+      fmtDate(i.createdAt), i.name, i.mobile, i.email, i.courseTitle, i.college, i.branch, i.year, i.callTime, i.careerRole, i.message, i.status
     ]);
-    const csv = [head, ...rows].map((r) => r.map(csvCell).join(',')).join('\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: 'course-of-career-interests.csv' });
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadCsv('course-of-career-interests.csv', head, rows);
+  };
+
+  const filteredQuizzes = quizzes.filter(
+    (z) => !q || [z.name, z.role, z.domain, ...Object.values(z.answers)].some((v) => String(v || '').toLowerCase().includes(q))
+  );
+  const exportQuizCsv = () => {
+    const head = ['Date', 'Name', ...ANSWER_LABELS.map(([, l]) => l), 'Career path', 'Focus', 'Months', 'Recommended courses'];
+    const rows = filteredQuizzes.map((z) => [
+      fmtDate(z.createdAt), z.name, ...ANSWER_LABELS.map(([k]) => answerLabel(k, z.answers[k])), z.role, z.domain, z.months, z.recommended.join('; ')
+    ]);
+    downloadCsv('course-of-career-quiz-results.csv', head, rows);
   };
 
   const saveCourse = (e) => {
@@ -107,10 +142,14 @@ export const AdminCOCManagement = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
         <div>
           <h2 className="text-xl font-bold text-slate-900">Course of Career</h2>
-          <p className="text-sm text-slate-600">Students who filled the “I'm interested” form. Call them and update the status.</p>
+          <p className="text-sm text-slate-600">Students who took the career path questions or filled the “I'm interested” form.</p>
         </div>
         <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200 text-sm font-semibold">
-          {[['interests', `Interested students (${interests.length})`], ['courses', `Courses (${courses.length})`]].map(([id, label]) => (
+          {[
+            ['interests', `Interested students (${interests.length})`],
+            ['quizzes', `Career path results (${quizzes.length})`],
+            ['courses', `Courses (${courses.length})`]
+          ].map(([id, label]) => (
             <button
               key={id}
               type="button"
@@ -207,6 +246,94 @@ export const AdminCOCManagement = () => {
                 </div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {subTab === 'quizzes' && (
+        <div className="space-y-4">
+          <div className="flex gap-2 justify-end">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name, path, answers…"
+                className="pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-sm w-64 max-w-full"
+              />
+            </div>
+            <button type="button" onClick={load} title="Refresh" className="p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer">
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+            <button type="button" onClick={exportQuizCsv} disabled={!filteredQuizzes.length} title="Download CSV" className="p-2 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-40">
+              <Download className="w-4 h-4" />
+            </button>
+          </div>
+
+          {loadError && <p className="text-sm font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{loadError}</p>}
+          {!loading && filteredQuizzes.length === 0 && !loadError && (
+            <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-10 text-center text-sm text-slate-600">
+              {quizzes.length ? 'No results match your search.' : 'No one has taken the career path questions yet.'}
+            </div>
+          )}
+
+          <div className="space-y-3">
+            {filteredQuizzes.map((z) => {
+              const open = openQuiz === z.id;
+              return (
+                <div key={z.id} className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-base font-bold text-slate-900">{z.name || 'No name'}</h3>
+                        <span className="text-xs text-slate-500">{fmtDate(z.createdAt)}</span>
+                      </div>
+                      <p className="text-sm text-slate-800">
+                        <span className="font-semibold">{z.role}</span>
+                        {z.domain ? ` · ${z.domain}` : ''}
+                        {z.months ? ` · ${z.months} months` : ''}
+                      </p>
+                      <p className="text-sm text-slate-600">{[answerLabel('branch', z.answers.branch), answerLabel('year', z.answers.year)].filter(Boolean).join(' · ')}</p>
+                      {z.recommended.length > 0 && <p className="text-xs text-slate-600">Recommended: {z.recommended.join(', ')}</p>}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setOpenQuiz(open ? '' : z.id)}
+                        className="px-3 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      >
+                        {open ? 'Hide answers' : 'View answers'}
+                      </button>
+                      {busyId === z.id ? (
+                        <Loader2 className="w-5 h-5 text-blue-600 animate-spin" />
+                      ) : (
+                        <button type="button" onClick={() => remove(z, 'the quiz result')} title="Delete" className="p-2 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 cursor-pointer">
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {open && (
+                    <div className="grid gap-4 md:grid-cols-2 pt-3 border-t border-slate-100">
+                      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+                        {ANSWER_LABELS.map(([k, label]) => (
+                          <React.Fragment key={k}>
+                            <dt className="text-slate-500">{label}</dt>
+                            <dd className="text-slate-900 font-medium">{answerLabel(k, z.answers[k]) || '—'}</dd>
+                          </React.Fragment>
+                        ))}
+                      </dl>
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">Generated plan</p>
+                        <ol className="space-y-1 text-sm text-slate-800 list-decimal list-inside">
+                          {z.stages.map((st) => <li key={st}>{st}</li>)}
+                        </ol>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
