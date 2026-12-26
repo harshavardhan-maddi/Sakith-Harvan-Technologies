@@ -62,8 +62,11 @@ const DEFAULT_TITLE = 'Sakith Harvan Technologies | Enterprise Software & Digita
 const tabFromPath = (pathname) => {
   const clean = (pathname || '/').toLowerCase().replace(/\/+$/, '') || '/';
   const match = Object.entries(TAB_PATHS).find(([, path]) => path === clean);
+  if (!match && clean.startsWith('/hackathons/')) return 'hackathons'; // e.g. /hackathons/register/:id (QR link)
   return match ? match[0] : 'home';
 };
+// Deep links that belong to a page and must stay in the address bar.
+const isDeepLink = (tab, pathname) => tab === 'hackathons' && /^\/hackathons\/register\/[^/]+\/?$/i.test(pathname);
 
 export default function App() {
   const [showSplash, setShowSplash] = useState(() => {
@@ -76,7 +79,7 @@ export default function App() {
   // Keep the URL in sync with the open page, e.g. /workshops, /internships.
   React.useEffect(() => {
     const path = TAB_PATHS[activeTab] || '/';
-    if (window.location.pathname !== path) {
+    if (window.location.pathname !== path && !isDeepLink(activeTab, window.location.pathname)) {
       // First render (e.g. an unknown link) replaces the entry instead of adding a history step.
       const method = isFirstUrlSync.current ? 'replaceState' : 'pushState';
       window.history[method]({ tab: activeTab }, '', path + window.location.search);

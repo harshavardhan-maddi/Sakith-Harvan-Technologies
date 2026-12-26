@@ -15,13 +15,14 @@ import {
 } from '../../lib/hackathonTeamsStore';
 import { confirmAction, notify } from '../../lib/uiDialogs';
 
-const EMPTY = { name: '', email: '', mobile: '', college: '', rollNumber: '' };
+const EMPTY = { name: '', rollNumber: '', branch: '', section: '', email: '', mobile: '' };
 const FIELDS = [
   ['name', 'Full Name *'],
+  ['rollNumber', 'Roll Number *'],
+  ['branch', 'Branch *'],
+  ['section', 'Section *'],
   ['email', 'Email *'],
-  ['mobile', 'Mobile *'],
-  ['college', 'College *'],
-  ['rollNumber', 'Roll Number']
+  ['mobile', 'Mobile *']
 ];
 
 // Admin registers every participant, then forms random teams. Each participant gets a login.
@@ -62,6 +63,12 @@ export const AdminHackathonParticipants = ({ hackathon, teams }) => {
     load();
   }, [teams.length, load]);
 
+  // Students registering through the QR code show up without a refresh.
+  useEffect(() => {
+    const poll = setInterval(() => document.visibilityState === 'visible' && load(), 15000);
+    return () => clearInterval(poll);
+  }, [load]);
+
   const addOne = async (e) => {
     e.preventDefault();
     setError('');
@@ -81,7 +88,7 @@ export const AdminHackathonParticipants = ({ hackathon, teams }) => {
   const addBulk = async () => {
     setError('');
     const rows = parseParticipantLines(bulk);
-    if (rows.length === 0) return setError('Paste at least one line: Name, Email, Mobile, College, Roll Number');
+    if (rows.length === 0) return setError('Paste at least one line: Name, Roll Number, Branch, Section, Email, Mobile');
     const invalid = rows.map((r, i) => [i + 1, validateParticipant(r)]).filter(([, msg]) => msg);
     if (invalid.length) return setError(`Line ${invalid[0][0]}: ${invalid[0][1]}`);
     setBusy('bulk');
@@ -98,7 +105,7 @@ export const AdminHackathonParticipants = ({ hackathon, teams }) => {
     setBusy('');
     if (failed.length) {
       setError(`${created.length} added, ${failed.length} skipped — ${failed.slice(0, 3).join('; ')}${failed.length > 3 ? '…' : ''}`);
-      setBulk(rows.filter((r) => failed.some((f) => f.startsWith(`${r.name}:`))).map((r) => [r.name, r.email, r.mobile, r.college, r.rollNumber].join(', ')).join('\n'));
+      setBulk(rows.filter((r) => failed.some((f) => f.startsWith(`${r.name}:`))).map((r) => [r.name, r.rollNumber, r.branch, r.section, r.email, r.mobile].join(', ')).join('\n'));
     } else {
       setBulk('');
     }
@@ -201,7 +208,7 @@ export const AdminHackathonParticipants = ({ hackathon, teams }) => {
           {error && <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">{error}</p>}
 
           {mode === 'single' ? (
-            <form onSubmit={addOne} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end" noValidate>
+            <form onSubmit={addOne} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end" noValidate>
               {FIELDS.map(([key, label]) => (
                 <div key={key}>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">{label}</label>
@@ -214,13 +221,13 @@ export const AdminHackathonParticipants = ({ hackathon, teams }) => {
                   />
                 </div>
               ))}
-              <button type="submit" disabled={!!busy} className="btn-primary text-xs py-2.5 rounded-xl font-bold cursor-pointer lg:col-span-5 sm:col-span-2 inline-flex items-center justify-center gap-2 disabled:opacity-60">
+              <button type="submit" disabled={!!busy} className="btn-primary text-xs py-2.5 rounded-xl font-bold cursor-pointer lg:col-span-6 sm:col-span-2 inline-flex items-center justify-center gap-2 disabled:opacity-60">
                 {busy === 'add' ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />} Add participant
               </button>
             </form>
           ) : (
             <div className="space-y-2">
-              <label className="block text-[11px] font-bold text-slate-700">One participant per line: Name, Email, Mobile, College, Roll Number (you can paste from Excel)</label>
+              <label className="block text-[11px] font-bold text-slate-700">One participant per line: Name, Roll Number, Branch, Section, Email, Mobile (you can paste from Excel)</label>
               <textarea rows={6} value={bulk} onChange={(e) => setBulk(e.target.value)} className="form-input text-xs font-mono" />
               <button type="button" onClick={addBulk} disabled={!!busy} className="btn-primary text-xs px-5 py-2.5 rounded-xl font-bold cursor-pointer inline-flex items-center gap-2 disabled:opacity-60">
                 {busy === 'bulk' ? <Loader2 className="w-4 h-4 animate-spin" /> : <ClipboardList className="w-4 h-4" />} Add all
@@ -269,7 +276,7 @@ export const AdminHackathonParticipants = ({ hackathon, teams }) => {
                   <th className="py-2.5 px-3">Login ID</th>
                   <th className="py-2.5 px-3">Name</th>
                   <th className="py-2.5 px-3">Contact</th>
-                  <th className="py-2.5 px-3">College / Roll</th>
+                  <th className="py-2.5 px-3">Roll / Branch</th>
                   <th className="py-2.5 px-3">Team</th>
                   <th className="py-2.5 px-3 text-right">Actions</th>
                 </tr>
@@ -280,7 +287,7 @@ export const AdminHackathonParticipants = ({ hackathon, teams }) => {
                     <td className="py-2.5 px-3 font-mono font-bold">{p.id}</td>
                     <td className="py-2.5 px-3 font-semibold text-slate-900">{p.name}</td>
                     <td className="py-2.5 px-3 text-slate-500">{p.email}<br />{p.mobile}</td>
-                    <td className="py-2.5 px-3 text-slate-500">{p.college}{p.rollNumber ? ` · ${p.rollNumber}` : ''}</td>
+                    <td className="py-2.5 px-3 text-slate-500">{[p.rollNumber, [p.branch, p.section].filter(Boolean).join(' - '), p.college].filter(Boolean).join(' · ')}</td>
                     <td className="py-2.5 px-3">{p.teamId ? <span>{teamName(p.teamId) || p.teamId} <span className="text-slate-400">({p.role || 'Member'})</span></span> : <span className="text-slate-400">—</span>}</td>
                     <td className="py-2.5 px-3">
                       <div className="flex justify-end gap-1">

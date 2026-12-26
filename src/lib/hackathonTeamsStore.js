@@ -29,15 +29,27 @@ export const normalizeMobile = (v) => (v || '').replace(/\D/g, '').replace(/^(91
 export const isValidMobile = (v) => /^[6-9]\d{9}$/.test(normalizeMobile(v));
 export const isValidEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test((v || '').trim());
 
+// Details asked from every participant (admin form, QR self-registration and squad members).
+export const PARTICIPANT_FIELDS = [
+  ['name', 'Full Name', 'text'],
+  ['rollNumber', 'Roll Number', 'text'],
+  ['branch', 'Branch', 'text'],
+  ['section', 'Section', 'text'],
+  ['email', 'Email', 'email'],
+  ['mobile', 'Mobile Number', 'tel']
+];
+
 export const validateParticipant = (p) => {
-  if (!(p.name || '').trim()) return 'Name is required.';
+  if (!(p.name || '').trim()) return 'Full name is required.';
+  if (!(p.rollNumber || '').trim()) return 'Roll number is required.';
+  if (!(p.branch || '').trim()) return 'Branch is required.';
+  if (!(p.section || '').trim()) return 'Section is required.';
   if (!isValidEmail(p.email)) return 'Enter a valid email.';
   if (!isValidMobile(p.mobile)) return 'Enter a valid 10-digit mobile number.';
-  if (!(p.college || '').trim()) return 'College is required.';
   return '';
 };
 
-// "Name, Email, Mobile, College, Roll Number" per line (comma or tab separated).
+// "Name, Roll Number, Branch, Section, Email, Mobile" per line (comma or tab separated).
 export const parseParticipantLines = (text) =>
   (text || '')
     .split(/\r?\n/)
@@ -45,14 +57,16 @@ export const parseParticipantLines = (text) =>
     .filter(Boolean)
     .filter((line) => !/^name\s*[,\t]/i.test(line)) // skip a header row
     .map((line) => {
-      const [name = '', email = '', mobile = '', college = '', rollNumber = ''] = line.split(/\t|,/).map((x) => x.trim());
-      return { name, email, mobile, college, rollNumber };
+      const [name = '', rollNumber = '', branch = '', section = '', email = '', mobile = ''] = line.split(/\t|,/).map((x) => x.trim());
+      return { name, rollNumber, branch, section, email, mobile };
     });
 
 /* ------------------------------------------------------------------ */
-/* Participants (admin-registered)                                     */
+/* Participants (admin side)                                           */
 /* ------------------------------------------------------------------ */
-const PARTICIPANT_COLUMNS = 'id, hackathon_id, name, email, mobile, college, roll_number, team_id, role, created_at';
+const PARTICIPANT_COLUMNS = 'id, hackathon_id, name, email, mobile, college, roll_number, branch, section, team_id, role, created_at';
+const PARTICIPANT_COLUMNS_V1 = 'id, hackathon_id, name, email, mobile, college, roll_number, team_id, role, created_at';
+const isMissingColumn = (error) => error?.code === '42703' || /column .* does not exist/i.test(error?.message || '');
 
 const rowToParticipant = (r) => ({
   id: r.id,
@@ -62,17 +76,22 @@ const rowToParticipant = (r) => ({
   mobile: r.mobile || '',
   college: r.college || '',
   rollNumber: r.roll_number || '',
+  branch: r.branch || '',
+  section: r.section || '',
   teamId: r.team_id || null,
   role: r.role || '',
   createdAt: r.created_at
 });
 
+// Works before and after the branch/section columns migration.
+const selectParticipants = async (build) => {
+  let res = await build(supabase.from('hackathon_participants').select(PARTICIPANT_COLUMNS));
+  if (res.error && isMissingColumn(res.error)) res = await build(supabase.from('hackathon_participants').select(PARTICIPANT_COLUMNS_V1));
+  return res;
+};
+
 export const fetchParticipants = async (hackathonId) => {
-  const { data, error } = await supabase
-    .from('hackathon_participants')
-    .select(PARTICIPANT_COLUMNS)
-    .eq('hackathon_id', hackathonId)
-    .order('created_at', { ascending: true });
+  const { data, error } = await selectParticipants((q) => q.eq('hackathon_id', hackathonId).order('created_at', { ascending: true }));
   if (error) throw new Error(isMissingTable(error) ? NOT_SET_UP : CONNECTION_ERROR);
   return (data || []).map(rowToParticipant);
 };
@@ -81,27 +100,63 @@ const participantError = (error) => {
   const msg = error?.message || '';
   if (msg.includes('DUPLICATE_PARTICIPANT')) return 'Already registered for this hackathon (same email or mobile).';
   if (msg.includes('HACKATHON_NOT_FOUND')) return 'This hackathon no longer exists.';
+  if (msg.includes('REGISTRATION_CLOSED')) return 'Registrations for this hackathon are closed.';
+  if (msg.includes('NOT_ADMIN_FORMED')) return 'This hackathon uses squad registration by team leaders.';
   if (msg.includes('NAME_REQUIRED')) return 'Name is required.';
+  if (msg.includes('INVALID_DETAILS')) return 'Please check your roll number, branch, section, email and mobile.';
   if (isMissingTable(error)) return NOT_SET_UP;
   return CONNECTION_ERROR;
 };
 
-/** Registers one participant. Returns { id, password } — the password is shown only now. */
-export const addParticipant = async (hackathonId, p) => {
-  const invalid = validateParticipant(p);
-  if (invalid) throw new Error(invalid);
-  const { data, error } = await supabase.rpc('hackathon_add_participant', {
-    p_hackathon_id: hackathonId,
-    p_name: p.name.trim(),
-    p_email: p.email.trim().toLowerCase(),
-    p_mobile: normalizeMobile(p.mobile),
-    p_college: p.college.trim(),
-    p_roll_number: (p.rollNumber || '').trim()
-  });
-  if (error) throw new Error(participantError(error));
+const participantArgs = (hackathonId, p) => ({
+  p_hackathon_id: hackathonId,
+  p_name: p.name.trim(),
+  p_email: p.email.trim().toLowerCase(),
+  p_mobile: normalizeMobile(p.mobile),
+  p_college: (p.college || '').trim(),
+  p_roll_number: (p.rollNumber || '').trim(),
+  p_branch: (p.branch || '').trim(),
+  p_section: (p.section || '').trim()
+});
+
+const credentialFrom = (data, p) => {
   const row = Array.isArray(data) ? data[0] : data;
   return { id: row.participant_id, password: row.participant_password, name: p.name.trim() };
 };
+
+/** Admin registers one participant. Returns { id, password } — the password is shown only now. */
+export const addParticipant = async (hackathonId, p) => {
+  const invalid = validateParticipant(p);
+  if (invalid) throw new Error(invalid);
+  let { data, error } = await supabase.rpc('hackathon_add_participant', participantArgs(hackathonId, p));
+  if (error && ['PGRST202', '42883'].includes(error.code)) {
+    // Database not yet migrated to branch/section: fall back to the original function.
+    const { p_branch: _b, p_section: _s, ...v1 } = participantArgs(hackathonId, p);
+    ({ data, error } = await supabase.rpc('hackathon_add_participant', v1));
+  }
+  if (error) throw new Error(participantError(error));
+  return credentialFrom(data, p);
+};
+
+/** Public self-registration (QR code / "Register yourself"). Checks registration is open in the database. */
+export const selfRegisterParticipant = async (hackathonId, p) => {
+  const invalid = validateParticipant(p);
+  if (invalid) throw new Error(invalid);
+  const { data, error } = await supabase.rpc('hackathon_self_register', participantArgs(hackathonId, p));
+  if (error) throw new Error(['PGRST202', '42883'].includes(error.code) ? 'Self-registration is not set up yet. Please contact the organiser.' : participantError(error));
+  return credentialFrom(data, p);
+};
+
+/* ------------------------------------------------------------------ */
+/* Registration window                                                 */
+/* ------------------------------------------------------------------ */
+export const isRegistrationOpen = (h, now = Date.now()) => {
+  if (!h || h.status === 'completed' || h.registrationsClosed) return false;
+  if (h.registrationDeadline && now > new Date(h.registrationDeadline).getTime()) return false;
+  return true;
+};
+
+export const registrationLink = (hackathonId) => `${window.location.origin}/hackathons/register/${encodeURIComponent(hackathonId)}`;
 
 export const resetParticipantPassword = async (participantId) => {
   const { data, error } = await supabase.rpc('hackathon_reset_participant_password', { p_id: participantId });
@@ -160,7 +215,7 @@ export const planTeamSizes = (n, min, max) => {
  * hackathon (only allowed before the timer starts). The first member of each team is Primary.
  */
 export const formRandomTeams = async (hackathon, participants, existingTeams = []) => {
-  if (getTimerState(hackathon).status !== 'not_started') throw new Error('Teams cannot be re-formed after the timer has started.');
+  if (getTimerState(hackathon).status !== 'not_started') throw new Error('Teams cannot be re-formed after the hackathon has started.');
   const sizes = planTeamSizes(participants.length, hackathon.minTeamSize, hackathon.maxTeamSize);
   if (sizes.length === 0) throw new Error(`Register at least ${hackathon.minTeamSize || 2} participants to form a team.`);
 
@@ -189,6 +244,8 @@ export const formRandomTeams = async (hackathon, participants, existingTeams = [
         mobile: p.mobile,
         college: p.college,
         rollNumber: p.rollNumber,
+        branch: p.branch,
+        section: p.section,
         role: i === 0 ? 'Primary' : 'Member',
         isLeader: i === 0
       })),
@@ -240,10 +297,14 @@ export const syncServerClock = () => {
 };
 export const serverNow = () => Date.now() + clockOffsetMs;
 
+// The countdown runs from "Start hackathon" until the admin-set submission end time.
 export const getTimerState = (h, now = serverNow()) => {
-  const durationMs = (Number(h?.durationMinutes) || 0) * 60000;
-  if (!h?.timerStartedAt || !h?.timerEndsAt) return { status: 'not_started', remainingMs: durationMs, durationMs };
+  if (!h?.timerStartedAt || !h?.timerEndsAt) {
+    return { status: 'not_started', remainingMs: 0, durationMs: 0, plannedEnd: h?.submissionEndsAt || null };
+  }
+  const startedAt = new Date(h.timerStartedAt).getTime();
   const endsAt = new Date(h.timerEndsAt).getTime();
+  const durationMs = Math.max(0, endsAt - startedAt);
   const remainingMs = endsAt - now;
   return remainingMs > 0
     ? { status: 'running', remainingMs, endsAt, durationMs }
@@ -258,50 +319,61 @@ export const formatCountdown = (ms) => {
   return [h, m, s].map((x) => String(x).padStart(2, '0')).join(':');
 };
 
-const usesTimer = (h) => Number(h?.durationMinutes) > 0 || !!h?.timerStartedAt;
+const usesTimer = (h) => !!(h?.submissionEndsAt || h?.timerStartedAt || Number(h?.durationMinutes) > 0);
 
 export const submissionWindow = (h) => {
   if (h?.submissionsClosed) return { open: false, reason: 'Submissions are closed by the organiser.' };
   if (!usesTimer(h)) return { open: true, reason: '' };
   const t = getTimerState(h);
-  if (t.status === 'not_started') return { open: false, reason: 'Submissions open when the organiser starts the timer.' };
+  if (t.status === 'not_started') return { open: false, reason: 'Submissions open when the organiser starts the hackathon.' };
   if (t.status === 'ended') return { open: false, reason: 'Time is up. Submissions are closed.' };
   return { open: true, reason: '' };
 };
 
-export const startHackathonTimer = async (h, minutes) => {
-  const mins = Math.round(Number(minutes));
-  if (!(mins > 0)) throw new Error('Set the completion time first.');
+/** Admin sets (or moves) the submission end time. If the hackathon is running, the countdown moves too. */
+export const setSubmissionEndTime = async (h, value) => {
+  const end = new Date(value);
+  if (Number.isNaN(end.getTime())) throw new Error('Choose a valid end date and time.');
+  await syncServerClock();
+  if (end.getTime() <= serverNow()) throw new Error('The end time must be in the future.');
+  const iso = end.toISOString();
+  return saveHackathon({ ...h, submissionEndsAt: iso, ...(h.timerStartedAt ? { timerEndsAt: iso } : {}) });
+};
+
+/** "Start hackathon": participants of this hackathon see the countdown to the end time. */
+export const startHackathonTimer = async (h) => {
+  if (!h.submissionEndsAt) throw new Error('Set the submission end time first.');
   await syncServerClock();
   const start = serverNow();
+  if (new Date(h.submissionEndsAt).getTime() <= start) throw new Error('The end time has already passed. Set a new end time first.');
   return saveHackathon({
     ...h,
-    durationMinutes: mins,
     timerStartedAt: new Date(start).toISOString(),
-    timerEndsAt: new Date(start + mins * 60000).toISOString(),
+    timerEndsAt: h.submissionEndsAt,
     submissionsClosed: false
   });
 };
 
 export const extendHackathonTimer = async (h, minutes) => {
-  if (!h.timerEndsAt) throw new Error('The timer has not started.');
+  if (!h.timerEndsAt) throw new Error('The hackathon has not started.');
   await syncServerClock();
-  const base = Math.max(new Date(h.timerEndsAt).getTime(), serverNow());
-  return saveHackathon({
-    ...h,
-    durationMinutes: (Number(h.durationMinutes) || 0) + minutes,
-    timerEndsAt: new Date(base + minutes * 60000).toISOString()
-  });
+  const iso = new Date(Math.max(new Date(h.timerEndsAt).getTime(), serverNow()) + minutes * 60000).toISOString();
+  return saveHackathon({ ...h, timerEndsAt: iso, submissionEndsAt: iso });
 };
 
 export const endHackathonTimerNow = async (h) => {
   await syncServerClock();
-  return saveHackathon({ ...h, timerEndsAt: new Date(serverNow()).toISOString() });
+  const iso = new Date(serverNow()).toISOString();
+  return saveHackathon({ ...h, timerEndsAt: iso, submissionEndsAt: iso });
 };
 
 export const resetHackathonTimer = (h) => saveHackathon({ ...h, timerStartedAt: null, timerEndsAt: null });
 
-export const setHackathonDuration = (h, minutes) => saveHackathon({ ...h, durationMinutes: Math.max(0, Math.round(Number(minutes) || 0)) });
+/* ------------------------------------------------------------------ */
+/* Admin switches                                                      */
+/* ------------------------------------------------------------------ */
+export const setRegistrationsClosed = (h, closed) => saveHackathon({ ...h, registrationsClosed: !!closed });
+export const setStatementsReleased = (h, released) => saveHackathon({ ...h, statementsReleased: !!released });
 
 /* ------------------------------------------------------------------ */
 /* Login & workspace data                                              */
@@ -360,7 +432,7 @@ export const loadWorkspace = async (session) => {
   let participant = null;
   let teamId = session.teamId;
   if (session.participantId) {
-    const { data, error } = await supabase.from('hackathon_participants').select(PARTICIPANT_COLUMNS).eq('id', session.participantId).maybeSingle();
+    const { data, error } = await selectParticipants((q) => q.eq('id', session.participantId).maybeSingle());
     if (error) throw new Error(CONNECTION_ERROR);
     if (!data) throw new Error('Your participant login was removed by the organiser.');
     participant = rowToParticipant(data);
@@ -371,7 +443,7 @@ export const loadWorkspace = async (session) => {
   return { hackathon, team, participant };
 };
 
-/** Live updates for a workspace: Realtime + refresh on focus + 20s fallback poll. */
+/** Live updates for a workspace: Realtime + refresh on focus + 10s fallback poll. */
 export const watchHackathonWorkspace = (hackathonId, onChange) => {
   let timer = null;
   const fire = () => {
@@ -385,7 +457,7 @@ export const watchHackathonWorkspace = (hackathonId, onChange) => {
     .subscribe();
   const onVisible = () => document.visibilityState === 'visible' && fire();
   document.addEventListener('visibilitychange', onVisible);
-  const poll = setInterval(() => document.visibilityState === 'visible' && fire(), 20000);
+  const poll = setInterval(() => document.visibilityState === 'visible' && fire(), 10000);
   return () => {
     clearTimeout(timer);
     clearInterval(poll);
@@ -420,7 +492,8 @@ export const setTeamName = async (team, name, byName) => {
 
 export const selectTeamStatement = async (team, statementId, byName) => {
   const { fresh, hackathon } = await loadFresh(team);
-  if (fresh.problemStatementId) throw new Error(`Your team already selected "${fresh.problemStatementTitle}".`);
+  if (fresh.problemStatementId) throw new Error(`Your team already locked "${fresh.problemStatementTitle}".`);
+  if (!hackathon?.statementsReleased) throw new Error('Problem statements have not been released yet.');
   if (getTimerState(hackathon).status === 'ended') throw new Error('Time is up. Problem statements can no longer be selected.');
   const ps = (hackathon?.problemStatements || []).find((p) => p.id === statementId);
   if (!ps) throw new Error('This problem statement is no longer available.');
@@ -436,7 +509,7 @@ export const selectTeamStatement = async (team, statementId, byName) => {
   });
 };
 
-export const submitTeamSolution = async (team, { proposedSolution, githubUrl, githubVerified, liveUrl }, byName) => {
+export const submitTeamSolution = async (team, { proposedSolution, description, testCredentials, repoUrl, repoHost, githubVerified, liveUrl }, byName) => {
   const { fresh, hackathon } = await loadFresh(team);
   const win = submissionWindow(hackathon);
   if (!win.open) throw new Error(win.reason);
@@ -448,7 +521,14 @@ export const submitTeamSolution = async (team, { proposedSolution, githubUrl, gi
       problemStatementId: fresh.problemStatementId,
       problemStatementTitle: fresh.problemStatementTitle,
       proposedSolution: proposedSolution.trim(),
-      githubUrl,
+      description: description.trim(),
+      testCredentials: {
+        login: (testCredentials?.login || '').trim(),
+        password: (testCredentials?.password || '').trim(),
+        notes: (testCredentials?.notes || '').trim()
+      },
+      githubUrl: repoUrl, // kept as githubUrl so existing admin views and exports keep working
+      repoHost: repoHost || '',
       githubVerified: !!githubVerified,
       liveUrl,
       submittedBy: byName || '',
@@ -512,4 +592,27 @@ export const verifyDeployedUrl = async (input) => {
     throw new Error('Could not open this link. Make sure the app is deployed and publicly reachable.');
   }
   return u.href;
+};
+
+/**
+ * Source code link: GitHub links must be a real, public repository (checked with the GitHub API).
+ * Other hosts (GitLab, Bitbucket, ...) must be a public https link that can be reached.
+ */
+export const verifyRepoUrl = async (input) => {
+  let u;
+  try {
+    u = new URL((input || '').trim());
+  } catch {
+    throw new Error('Enter your source code repository link, starting with https://');
+  }
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  if (host === 'github.com') {
+    const repo = await verifyGithubRepo(u.href);
+    return { url: repo.url, host: 'GitHub', verified: repo.verified };
+  }
+  const url = await verifyDeployedUrl(u.href).catch((err) => {
+    throw new Error(err.message.replace('deployed link', 'repository link').replace('deployed app link', 'repository link'));
+  });
+  const name = host.split('.').slice(-2, -1)[0] || host;
+  return { url, host: name.charAt(0).toUpperCase() + name.slice(1), verified: false };
 };

@@ -213,49 +213,42 @@ export const generateTeamPassword = (teamName, teamSize, teamId) => {
 /**
  * Register a new team for a hackathon
  */
-export const registerHackathonTeam = async ({
-  hackathonId,
-  teamName,
-  teamSize,
-  problemStatementId,
-  members,
-  entryFee
-}) => {
+export const registerHackathonTeam = async ({ hackathonId, teamName, members, college, entryFee }) => {
   const teamId = generateTeamId();
-  const password = generateTeamPassword(teamName, teamSize, teamId);
+  const password = generateTeamPassword(teamName, members.length, teamId);
+  const fee = Number(entryFee) || 0;
+  const now = new Date().toISOString();
 
-  const hackathons = getStoredHackathons();
-  const hackathon = hackathons.find(h => h.id === hackathonId);
-  const selectedPS = problemStatementId ? hackathon?.problemStatements?.find(ps => ps.id === problemStatementId) : null;
-
+  // The problem statement is locked later by the team leader in the hackathon login.
   const newRegistration = {
     id: teamId,
     hackathonId,
+    formation: 'participants',
     teamName: teamName.trim(),
-    teamSize: Number(teamSize) || members.length,
+    teamNameLocked: true,
+    teamSize: members.length,
     password,
-    problemStatementId: selectedPS ? selectedPS.id : null,
-    problemStatementTitle: selectedPS ? selectedPS.title : 'Pending Selection',
-    statementLocked: !!selectedPS,
-    statementLockedAt: selectedPS ? new Date().toISOString() : null,
+    college: (college || '').trim(),
+    problemStatementId: null,
+    problemStatementTitle: 'Pending Selection',
+    statementLocked: false,
     members: members.map((m, idx) => ({
       name: m.name.trim(),
-      mobile: m.mobile.trim(),
-      email: m.email.trim(),
-      college: m.college.trim(),
-      location: m.location.trim(),
+      rollNumber: m.rollNumber.trim().toUpperCase(),
+      branch: m.branch.trim(),
+      section: m.section.trim(),
+      email: m.email.trim().toLowerCase(),
+      mobile: m.mobile.replace(/\D/g, '').slice(-10),
+      college: (college || '').trim(),
+      role: idx === 0 ? 'Team Leader' : 'Member',
       isLeader: idx === 0
     })),
-    entryFeePaid: true,
-    paymentDetails: {
-      transactionId: `TXN-HCK-${Math.floor(10000 + Math.random() * 90000)}`,
-      amount: entryFee || 0,
-      paidAt: new Date().toISOString(),
-      method: 'Instant Confirmed Registration'
-    },
-    registeredAt: new Date().toISOString(),
-    deploymentStarted: false,
-    deploymentStartedAt: null,
+    // No online payment is taken here: paid entries stay "Pending" until the organiser confirms.
+    entryFeePaid: fee === 0,
+    amountPaid: 0,
+    paymentStatus: fee > 0 ? 'Pending' : 'Free',
+    entryFee: fee,
+    registeredAt: now,
     submission: null
   };
 
@@ -303,21 +296,27 @@ export const exportHackathonTeamsToExcel = (hackathonId, hackathonTitle = 'Hacka
       <Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">Leader Name</Data></Cell>
       <Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">Leader Mobile</Data></Cell>
       <Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">Leader Email</Data></Cell>
-      <Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">College &amp; Location</Data></Cell>
+      <Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">College / Payment</Data></Cell>
       <Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">All Team Members</Data></Cell>
       <Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">Chosen Problem Statement</Data></Cell>
       <Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">Deployed Live URL</Data></Cell>
       <Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">GitHub Repo URL</Data></Cell>
       <Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">Test Credentials &amp; Notes</Data></Cell>
+      <Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">Proposed Solution</Data></Cell>
+      <Cell ss:StyleID="HeaderStyle"><Data ss:Type="String">Description</Data></Cell>
     </Row>
   `);
 
   // Data Rows
   teams.forEach(team => {
     const leader = team.members?.[0] || {};
-    const membersSummary = (team.members || []).map((m, i) => `${i + 1}. ${m.name} (${m.email}, ${m.mobile}, ${m.college})`).join('; ');
+    const membersSummary = (team.members || [])
+      .map((m, i) => `${i + 1}. ${m.name} (${[m.rollNumber, m.branch, m.section, m.email, m.mobile].filter(Boolean).join(', ')})`)
+      .join('; ');
     const sub = team.submission || {};
-    const testNotes = sub.testCredentials ? `Login: ${sub.testCredentials.login || '-'} | Pass: ${sub.testCredentials.password || '-'} | Notes: ${sub.workingNotes || '-'}` : (sub.workingNotes || 'No submission yet');
+    const testNotes = sub.testCredentials
+      ? `Login: ${sub.testCredentials.login || '-'} | Pass: ${sub.testCredentials.password || '-'} | Notes: ${sub.testCredentials.notes || sub.workingNotes || '-'}`
+      : (sub.workingNotes || (team.submission ? '-' : 'No submission yet'));
 
     const escapeXml = (str) => {
       if (!str) return '';
@@ -338,12 +337,14 @@ export const exportHackathonTeamsToExcel = (hackathonId, hackathonTitle = 'Hacka
         <Cell ss:StyleID="DataStyle"><Data ss:Type="String">${escapeXml(leader.name || '-')}</Data></Cell>
         <Cell ss:StyleID="DataStyle"><Data ss:Type="String">${escapeXml(leader.mobile || '-')}</Data></Cell>
         <Cell ss:StyleID="DataStyle"><Data ss:Type="String">${escapeXml(leader.email || '-')}</Data></Cell>
-        <Cell ss:StyleID="DataStyle"><Data ss:Type="String">${escapeXml(`${leader.college || '-'}, ${leader.location || '-'}`)}</Data></Cell>
+        <Cell ss:StyleID="DataStyle"><Data ss:Type="String">${escapeXml(`${leader.college || team.college || '-'} | ${team.paymentStatus || '-'}`)}</Data></Cell>
         <Cell ss:StyleID="DataStyle"><Data ss:Type="String">${escapeXml(membersSummary)}</Data></Cell>
         <Cell ss:StyleID="DataStyle"><Data ss:Type="String">${escapeXml(team.problemStatementTitle || team.problemStatementId || '-')}</Data></Cell>
         <Cell ss:StyleID="DataStyle"><Data ss:Type="String">${escapeXml(sub.liveUrl || 'Pending')}</Data></Cell>
         <Cell ss:StyleID="DataStyle"><Data ss:Type="String">${escapeXml(sub.githubUrl || 'Pending')}</Data></Cell>
         <Cell ss:StyleID="DataStyle"><Data ss:Type="String">${escapeXml(testNotes)}</Data></Cell>
+        <Cell ss:StyleID="DataStyle"><Data ss:Type="String">${escapeXml(sub.proposedSolution || '')}</Data></Cell>
+        <Cell ss:StyleID="DataStyle"><Data ss:Type="String">${escapeXml(sub.description || '')}</Data></Cell>
       </Row>
     `);
   });

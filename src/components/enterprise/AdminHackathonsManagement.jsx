@@ -15,11 +15,13 @@ import {
   syncHackathonsFromSupabase,
   syncHackathonRegistrationsFromSupabase,
   deleteHackathon,
-  saveHackathon
+  saveHackathon,
+  saveHackathonTeam
 } from '../../lib/hackathonStore';
 import { TEAM_FORMATION, isAdminFormed, memberRole } from '../../lib/hackathonTeamsStore';
 import { AdminHackathonParticipants } from './AdminHackathonParticipants';
 import { AdminHackathonTimer } from './AdminHackathonTimer';
+import { AdminHackathonRegistrationBar } from './AdminHackathonRegistrationBar';
 import { supabase } from '../../lib/supabaseClient';
 import { confirmAction, notify } from '../../lib/uiDialogs';
 
@@ -40,16 +42,16 @@ export const AdminHackathonsManagement = () => {
     theme: 'Enterprise AI & Autonomous Agents',
     logoUrl: '',
     logoInputMode: 'link', // 'link' | 'upload'
-    entryFee: 299,
+    isPaid: false,
+    entryFee: '',
+    hasDeadline: true,
     minTeamSize: 2,
     maxTeamSize: 4,
     registrationDeadline: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16),
     statementLockDeadline: new Date(Date.now() + 7.5 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16),
     kickoffTime: new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16),
     submissionDeadline: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16),
-    teamFormation: TEAM_FORMATION.PARTICIPANTS,
-    durationHours: 24,
-    durationMins: 0
+    teamFormation: TEAM_FORMATION.PARTICIPANTS
   });
   const [creating, setCreating] = useState(false);
 
@@ -162,7 +164,7 @@ export const AdminHackathonsManagement = () => {
     return (
       t.id.toLowerCase().includes(q) ||
       t.teamName.toLowerCase().includes(q) ||
-      (t.members && t.members.some(m => m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q) || m.college.toLowerCase().includes(q)))
+      (t.members && t.members.some(m => [m.name, m.email, m.college, m.rollNumber].some((v) => (v || '').toLowerCase().includes(q))))
     );
   });
 
@@ -173,29 +175,41 @@ export const AdminHackathonsManagement = () => {
       notify('Max team size must be at least the min team size.', { title: 'Check team size' });
       return;
     }
+    const fee = createForm.isPaid ? Math.round(Number(createForm.entryFee)) : 0;
+    if (createForm.isPaid && !(fee >= 1)) {
+      notify('Enter the registration amount for a paid hackathon.', { title: 'Registration fee' });
+      return;
+    }
+    const deadline = createForm.hasDeadline ? new Date(createForm.registrationDeadline) : null;
+    if (createForm.hasDeadline && (Number.isNaN(deadline.getTime()) || deadline.getTime() <= Date.now())) {
+      notify('Choose a registration deadline in the future, or pick "No deadline".', { title: 'Registration deadline' });
+      return;
+    }
     const newId = `HCK-${Date.now().toString().slice(-6)}`;
     const newHackathon = {
       id: newId,
       title: createForm.title.trim(),
-      tagline: createForm.tagline.trim(),
+      tagline: '',
       description: createForm.description.trim(),
-      theme: createForm.theme,
+      theme: '',
       logoUrl: formatHackathonLogoUrl(createForm.logoUrl) || '',
-      entryFee: Number(createForm.entryFee) || 0,
+      isPaid: !!createForm.isPaid,
+      entryFee: fee,
       minTeamSize: Number(createForm.minTeamSize) || 2,
       maxTeamSize: Number(createForm.maxTeamSize) || 4,
       status: 'active',
-      registrationDeadline: new Date(createForm.registrationDeadline).toISOString(),
-      statementLockDeadline: new Date(createForm.statementLockDeadline).toISOString(),
+      registrationDeadline: deadline ? deadline.toISOString() : null,
+      registrationsClosed: false,
+      statementLockDeadline: null,
       statementsLocked: false,
-      kickoffTime: new Date(createForm.kickoffTime).toISOString(),
-      submissionDeadline: new Date(createForm.submissionDeadline).toISOString(),
+      kickoffTime: null,
+      submissionDeadline: null,
       statementsReleased: false,
       submissionsClosed: false,
       problemStatements: [],
       winners: null,
       teamFormation: createForm.teamFormation,
-      durationMinutes: (Number(createForm.durationHours) || 0) * 60 + (Number(createForm.durationMins) || 0),
+      submissionEndsAt: null,
       timerStartedAt: null,
       timerEndsAt: null,
       createdAt: new Date().toISOString()
@@ -317,7 +331,13 @@ export const AdminHackathonsManagement = () => {
     });
     saveStoredHackathons(updatedHackathons);
     setHackathons(updatedHackathons);
-    triggerToast(`Setting updated: ${field} is now ${value ? 'ACTIVE / RELEASED' : 'DISABLED'}`);
+    triggerToast(
+      field === 'statementsReleased'
+        ? (value ? 'Problem statements released to participants.' : 'Problem statements hidden from participants.')
+        : field === 'submissionsClosed'
+          ? (value ? 'Submissions closed.' : 'Submissions reopened.')
+          : 'Setting updated.'
+    );
   };
 
   // 5. Announce Winners & Complete Hackathon
@@ -475,10 +495,10 @@ export const AdminHackathonsManagement = () => {
                   {currentHackathon.id}
                 </span>
                 <span className="text-slate-400">•</span>
-                <span className="text-slate-600 font-semibold">{currentHackathon.theme}</span>
+                <span className="text-slate-700 font-semibold">{isAdminFormed(currentHackathon) ? 'Admin-side teams' : 'Participants-side squads'}</span>
                 <span className="text-slate-400">•</span>
                 <span className="font-bold text-emerald-600">
-                  {currentHackathon.entryFee > 0 ? `₹${currentHackathon.entryFee} Entry Fee` : 'Free Entry'}
+                  {currentHackathon.isPaid !== false && currentHackathon.entryFee > 0 ? `₹${currentHackathon.entryFee} Registration Fee` : 'Free'}
                 </span>
               </div>
               <h3 className="text-xl font-extrabold text-slate-900 mt-1">
@@ -552,6 +572,8 @@ export const AdminHackathonsManagement = () => {
           {/* ======================================================== */}
           {/* STEP 1: PROBLEM STATEMENTS MANAGEMENT                     */}
           {/* ======================================================== */}
+          <AdminHackathonRegistrationBar hackathon={currentHackathon} />
+
           {activeStepTab === 'statements' && (
             <div className="space-y-4">
               <div className="flex items-center justify-between">
@@ -634,155 +656,45 @@ export const AdminHackathonsManagement = () => {
             <div className="space-y-6">
               <AdminHackathonTimer hackathon={currentHackathon} />
 
-              <div>
-                <h4 className="text-base font-bold text-slate-900">
-                  Sprint Timelines &amp; Statement Release Switches
-                </h4>
-                <p className="text-xs text-slate-500">
-                  Control when participants can register, when complete problem statement details unlock, and when final submissions are locked.
-                </p>
-              </div>
-
-              {/* Master Switches Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                
-                {/* Switch 1: Problem Statement & Kickoff Release */}
-                <div className={`p-5 rounded-2xl border transition-all ${
-                  currentHackathon.statementsReleased 
-                    ? 'border-emerald-300 bg-emerald-50/40' 
-                    : 'border-slate-200 bg-white'
-                }`}>
-                  <div className="flex flex-col justify-between h-full space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {[
+                  {
+                    key: 'statementsReleased',
+                    on: !!currentHackathon.statementsReleased,
+                    title: 'Problem Statements',
+                    text: 'Hidden from participants until you release them. Once released, teams see them live and lock one.',
+                    onLabel: 'Released · click to hide',
+                    offLabel: 'Hidden · click to release',
+                    onCls: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+                    ring: 'border-emerald-300'
+                  },
+                  {
+                    key: 'submissionsClosed',
+                    on: !!currentHackathon.submissionsClosed,
+                    title: 'Project Submissions',
+                    text: 'Submissions open while the hackathon countdown runs. Close them manually here at any time.',
+                    onLabel: 'Closed · click to reopen',
+                    offLabel: 'Accepting · click to close',
+                    onCls: 'bg-red-600 hover:bg-red-700 text-white',
+                    ring: 'border-red-300'
+                  }
+                ].map((sw) => (
+                  <div key={sw.key} className={`p-5 rounded-2xl border bg-white flex flex-col justify-between gap-3 ${sw.on ? sw.ring : 'border-slate-200'}`}>
                     <div>
-                      <div className="flex items-center gap-2">
-                        {currentHackathon.statementsReleased ? (
-                          <Unlock className="w-5 h-5 text-emerald-600" />
-                        ) : (
-                          <Lock className="w-5 h-5 text-slate-400" />
-                        )}
-                        <h5 className="text-sm font-bold text-slate-900">
-                          Release Problem Statements
-                        </h5>
-                      </div>
-                      <p className="text-xs text-slate-600 mt-1">
-                        When enabled, squad participants unlock full problem scope, test datasets, and rules.
-                      </p>
+                      <h5 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                        {sw.on ? <Unlock className="w-4 h-4 text-slate-700" /> : <Lock className="w-4 h-4 text-slate-700" />} {sw.title}
+                      </h5>
+                      <p className="text-xs text-slate-600 mt-1">{sw.text}</p>
                     </div>
-
                     <button
-                      onClick={() => handleUpdateToggle('statementsReleased', !currentHackathon.statementsReleased)}
-                      className={`w-full py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        currentHackathon.statementsReleased
-                          ? 'bg-emerald-600 text-white shadow-md'
-                          : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                      }`}
+                      type="button"
+                      onClick={() => handleUpdateToggle(sw.key, !sw.on)}
+                      className={`w-full py-2.5 rounded-xl text-xs font-bold cursor-pointer ${sw.on ? sw.onCls : 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200'}`}
                     >
-                      {currentHackathon.statementsReleased ? 'Statements Released (ON)' : 'Locked (OFF)'}
+                      {sw.on ? sw.onLabel : sw.offLabel}
                     </button>
                   </div>
-                </div>
-
-                {/* Switch 2: Statement Selection Lock (Fixed by Admin) */}
-                <div className={`p-5 rounded-2xl border transition-all ${
-                  currentHackathon.statementsLocked 
-                    ? 'border-indigo-300 bg-indigo-50/40' 
-                    : 'border-slate-200 bg-white'
-                }`}>
-                  <div className="flex flex-col justify-between h-full space-y-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <Lock className="w-5 h-5 text-indigo-600" />
-                        <h5 className="text-sm font-bold text-slate-900">
-                          Lock Statement Selection
-                        </h5>
-                      </div>
-                      <p className="text-xs text-slate-600 mt-1">
-                        Freezes statement choices. When locked, teams cannot change their chosen statement.
-                      </p>
-                    </div>
-
-                    <button
-                      onClick={() => handleUpdateToggle('statementsLocked', !currentHackathon.statementsLocked)}
-                      className={`w-full py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        currentHackathon.statementsLocked
-                          ? 'bg-indigo-600 text-white shadow-md'
-                          : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                      }`}
-                    >
-                      {currentHackathon.statementsLocked ? 'Selection Frozen (Locked)' : 'Open for Selection'}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Switch 3: Submission Lock */}
-                <div className={`p-5 rounded-2xl border transition-all ${
-                  currentHackathon.submissionsClosed 
-                    ? 'border-rose-300 bg-rose-50/40' 
-                    : 'border-slate-200 bg-white'
-                }`}>
-                  <div className="flex flex-col justify-between h-full space-y-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <Clock className="w-5 h-5 text-amber-600" />
-                        <h5 className="text-sm font-bold text-slate-900">
-                          Lock Project Submissions
-                        </h5>
-                      </div>
-                      <p className="text-xs text-slate-600 mt-1">
-                        Strictly prevents candidates from modifying URLs, GitHub links, or test credentials.
-                      </p>
-                    </div>
-
-                    <button
-                      onClick={() => handleUpdateToggle('submissionsClosed', !currentHackathon.submissionsClosed)}
-                      className={`w-full py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        currentHackathon.submissionsClosed
-                          ? 'bg-rose-600 text-white shadow-md'
-                          : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
-                      }`}
-                    >
-                      {currentHackathon.submissionsClosed ? 'Submissions Locked' : 'Accepting Submissions'}
-                    </button>
-                  </div>
-                </div>
-
-              </div>
-
-              {/* Deadlines Details Box */}
-              <div className="p-5 rounded-2xl bg-white border border-slate-200 space-y-4">
-                <h5 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                  Configured Event Milestones &amp; Timelines (Admin Regulated)
-                </h5>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <span className="font-semibold text-slate-700 block mb-1">Registration Closes:</span>
-                    <span className="font-mono font-bold text-slate-900">
-                      {new Date(currentHackathon.registrationDeadline).toLocaleString('en-IN')}
-                    </span>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-indigo-50/60 border border-indigo-200">
-                    <span className="font-bold text-indigo-900 block mb-1">Statement Locking Cutoff:</span>
-                    <span className="font-mono font-bold text-indigo-800">
-                      {currentHackathon.statementLockDeadline ? new Date(currentHackathon.statementLockDeadline).toLocaleString('en-IN') : 'At Kickoff'}
-                    </span>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <span className="font-semibold text-slate-700 block mb-1">Kickoff &amp; Sprint Start:</span>
-                    <span className="font-mono font-bold text-slate-900">
-                      {new Date(currentHackathon.kickoffTime).toLocaleString('en-IN')}
-                    </span>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                    <span className="font-semibold text-slate-700 block mb-1">Final Submission Deadline:</span>
-                    <span className="font-mono font-bold text-rose-600">
-                      {new Date(currentHackathon.submissionDeadline).toLocaleString('en-IN')}
-                    </span>
-                  </div>
-                </div>
+                ))}
               </div>
             </div>
           )}
@@ -944,14 +856,35 @@ export const AdminHackathonsManagement = () => {
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {team.paymentStatus === 'Pending' && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (!(await confirmAction(`Mark the ₹${team.entryFee || ''} registration fee of Team ${team.teamName} as received?`, { title: 'Confirm payment', confirmLabel: 'Mark paid' }))) return;
+                                  try {
+                                    await saveHackathonTeam({ ...team, paymentStatus: 'Paid', entryFeePaid: true, amountPaid: Number(team.entryFee) || 0, paidConfirmedAt: new Date().toISOString() });
+                                    triggerToast(`Payment confirmed for Team ${team.teamName}.`);
+                                  } catch (err) {
+                                    notify(err.message, { title: 'Payment' });
+                                  }
+                                }}
+                                className="text-[11px] font-bold px-2.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100 cursor-pointer"
+                                title="Click when the fee has been received"
+                              >
+                                Fee pending · Mark paid
+                              </button>
+                            )}
+                            {team.paymentStatus === 'Paid' && (
+                              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200">Fee paid</span>
+                            )}
                             {team.problemStatementId ? (
                               <span className="text-[11px] font-mono px-2.5 py-0.5 rounded bg-blue-100 text-blue-900 font-bold border border-blue-200">
                                 Locked: {team.problemStatementId}
                               </span>
                             ) : (
                               <span className="text-[11px] font-mono px-2.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold border border-amber-300">
-                                ⏱️ Statement Pending Selection
+                                Statement not locked yet
                               </span>
                             )}
                             {hasSubmitted ? (
@@ -973,10 +906,11 @@ export const AdminHackathonsManagement = () => {
                             <span className="font-bold text-slate-700 block mb-1">
                               {memberRole(leader)}: {leader.name || 'Not provided'}
                             </span>
-                            <div className="text-slate-500 space-y-0.5 text-[11px]">
+                            <div className="text-slate-600 space-y-0.5 text-[11px]">
                               <div>Phone: {leader.mobile || '-'}</div>
                               <div>Email: {leader.email || '-'}</div>
-                              <div>College: {leader.college || '-'}, {leader.location || '-'}</div>
+                              {leader.rollNumber && <div>Roll: {leader.rollNumber}{leader.branch ? ` · ${leader.branch}` : ''}{leader.section ? ` - ${leader.section}` : ''}</div>}
+                              <div>College: {leader.college || team.college || '-'}</div>
                             </div>
                           </div>
 
@@ -984,10 +918,10 @@ export const AdminHackathonsManagement = () => {
                             <span className="font-bold text-slate-700 block mb-1">
                               Other Squad Members:
                             </span>
-                            <div className="text-slate-500 space-y-0.5 text-[11px]">
+                            <div className="text-slate-600 space-y-0.5 text-[11px]">
                               {team.members?.slice(1).map((m, idx) => (
                                 <div key={idx}>
-                                  • {m.name} ({m.college}) - {m.mobile} · {memberRole(m)}
+                                  • {m.name}{m.rollNumber ? ` (${m.rollNumber}${m.branch ? `, ${m.branch}` : ''}${m.section ? ` - ${m.section}` : ''})` : m.college ? ` (${m.college})` : ''} - {m.mobile} · {memberRole(m)}
                                 </div>
                               ))}
                               {team.members?.length <= 1 && <div>Solo leader entry</div>}
@@ -1028,7 +962,7 @@ export const AdminHackathonsManagement = () => {
                                   className="text-slate-800 hover:underline flex items-center gap-1 font-mono text-[11px]"
                                 >
                                   <Github className="w-3 h-3" />
-                                  <span>GitHub Repository</span>
+                                  <span>{team.submission.repoHost && team.submission.repoHost !== 'GitHub' ? `Repository (${team.submission.repoHost})` : 'GitHub Repository'}</span>
                                 </a>
                               )}
                             </div>
@@ -1041,13 +975,26 @@ export const AdminHackathonsManagement = () => {
                             )}
                             {team.submission.githubUrl && (
                               <div className={`text-[10px] font-bold ${team.submission.githubVerified ? 'text-emerald-700' : 'text-amber-700'}`}>
-                                {team.submission.githubVerified ? '✓ GitHub repository verified public' : 'GitHub repository not verified (GitHub limit reached) — open the link to check'}
+                                {team.submission.githubVerified
+                                  ? 'GitHub repository verified public'
+                                  : team.submission.repoHost && team.submission.repoHost !== 'GitHub'
+                                    ? 'Non-GitHub repository: open the link to check it is public'
+                                    : 'GitHub repository not verified (GitHub limit reached): open the link to check'}
                               </div>
                             )}
 
+                            {team.submission.description && (
+                              <div className="text-[11px] text-slate-700 pt-1 whitespace-pre-line">
+                                <strong>Description:</strong> {team.submission.description}
+                              </div>
+                            )}
                             {team.submission.testCredentials && (
                               <div className="text-[11px] text-slate-700 font-mono pt-1">
-                                <strong>Testing Credentials:</strong> ID: {team.submission.testCredentials.login || '-'} | Pass: {team.submission.testCredentials.password || '-'}
+                                <strong>Test Login:</strong>{' '}
+                                {team.submission.testCredentials.login || team.submission.testCredentials.password
+                                  ? `ID: ${team.submission.testCredentials.login || '-'} | Pass: ${team.submission.testCredentials.password || '-'}`
+                                  : 'No login needed'}
+                                {team.submission.testCredentials.notes && <span className="font-sans"> · {team.submission.testCredentials.notes}</span>}
                               </div>
                             )}
 
@@ -1286,219 +1233,187 @@ export const AdminHackathonsManagement = () => {
               <button onClick={() => setIsCreateModalOpen(false)} className="text-slate-400 hover:text-white">✕</button>
             </div>
 
-            <form onSubmit={handleCreateHackathon} className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Hackathon Name *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. CodeSprint 2026: Enterprise AI & Agentic Systems"
-                  value={createForm.title}
-                  onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Short Tagline *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Build autonomous agents & cloud systems."
-                  value={createForm.tagline}
-                  onChange={(e) => setCreateForm({ ...createForm, tagline: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
+            <form onSubmit={handleCreateHackathon} className="p-6 space-y-5 max-w-3xl mx-auto w-full">
+              {/* Step 1: title, logo, description */}
+              <section className="space-y-3">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">Step 1 · Basics</p>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Technical Theme</label>
+                  <label htmlFor="ch-title" className="block text-xs font-bold text-slate-800 mb-1">Title *</label>
                   <input
+                    id="ch-title"
                     type="text"
-                    value={createForm.theme}
-                    onChange={(e) => setCreateForm({ ...createForm, theme: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                    required
+                    value={createForm.title}
+                    onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm font-semibold text-slate-900"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Fixed Entry Fee (₹)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    value={createForm.entryFee}
-                    onChange={(e) => setCreateForm({ ...createForm, entryFee: e.target.value })}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono font-bold"
-                  />
-                </div>
-              </div>
 
-              {/* Team formation + completion time */}
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                <span className="block text-xs font-bold text-slate-800">Team Formation *</span>
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      <Image className="w-3.5 h-3.5 text-blue-600" /> Logo
+                    </span>
+                    <div className="flex items-center gap-1 p-0.5 bg-slate-200 rounded-lg text-[11px] font-bold">
+                      {[['link', 'Link / Google Drive'], ['upload', 'Upload File']].map(([mode, text]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setCreateForm({ ...createForm, logoInputMode: mode })}
+                          className={`px-2.5 py-1 rounded-md cursor-pointer ${createForm.logoInputMode === mode ? 'bg-white text-blue-700' : 'text-slate-700'}`}
+                        >
+                          {text}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {createForm.logoInputMode === 'link' ? (
+                    <div>
+                      <input
+                        type="url"
+                        aria-label="Logo link"
+                        placeholder="Direct image link or Google Drive share link"
+                        value={createForm.logoUrl.startsWith('data:') ? '' : createForm.logoUrl}
+                        onChange={(e) => setCreateForm({ ...createForm, logoUrl: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono text-slate-900"
+                      />
+                      <p className="text-[11px] text-slate-600 mt-1">Public Google Drive links are converted to direct images automatically.</p>
+                    </div>
+                  ) : (
+                    <input
+                      type="file"
+                      accept="image/*"
+                      aria-label="Upload logo"
+                      onChange={handleLogoFileUpload}
+                      className="w-full text-xs text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
+                    />
+                  )}
+                  {createForm.logoUrl && (
+                    <div className="flex items-center gap-3 pt-1">
+                      <div className="w-12 h-12 rounded-xl bg-white border border-slate-300 p-1 flex items-center justify-center overflow-hidden shrink-0">
+                        <img
+                          src={formatHackathonLogoUrl(createForm.logoUrl)}
+                          alt="Logo preview"
+                          className="w-full h-full object-contain"
+                          onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                        />
+                      </div>
+                      <button type="button" onClick={() => setCreateForm({ ...createForm, logoUrl: '' })} className="text-xs text-red-700 hover:underline font-semibold cursor-pointer">
+                        Remove logo
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="ch-desc" className="block text-xs font-bold text-slate-800 mb-1">Description *</label>
+                  <textarea
+                    id="ch-desc"
+                    rows={4}
+                    required
+                    value={createForm.description}
+                    onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
+                    className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900"
+                  />
+                </div>
+              </section>
+
+              {/* Step 2: free or paid */}
+              <section className="space-y-3">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">Step 2 · Registration Fee</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {[[false, 'Free', 'No registration fee.'], [true, 'Paid', 'Participants pay a registration amount.']].map(([paid, text, hint]) => (
+                    <button
+                      key={text}
+                      type="button"
+                      onClick={() => setCreateForm({ ...createForm, isPaid: paid })}
+                      className={`p-3 rounded-xl border text-left cursor-pointer ${createForm.isPaid === paid ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-800'}`}
+                    >
+                      <span className="block text-sm font-bold">{text}</span>
+                      <span className={`block text-[11px] mt-0.5 ${createForm.isPaid === paid ? 'text-blue-100' : 'text-slate-600'}`}>{hint}</span>
+                    </button>
+                  ))}
+                </div>
+                {createForm.isPaid && (
+                  <div className="max-w-xs">
+                    <label htmlFor="ch-fee" className="block text-xs font-bold text-slate-800 mb-1">Registration amount (₹) *</label>
+                    <input
+                      id="ch-fee"
+                      type="number"
+                      min="1"
+                      required
+                      value={createForm.entryFee}
+                      onChange={(e) => setCreateForm({ ...createForm, entryFee: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm font-mono font-bold text-slate-900"
+                    />
+                  </div>
+                )}
+              </section>
+
+              {/* Step 3: team formation */}
+              <section className="space-y-3">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">Step 3 · Team Formation</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {[
-                    [TEAM_FORMATION.PARTICIPANTS, 'Participants side', 'Teams register themselves with their details.'],
-                    [TEAM_FORMATION.ADMIN, 'Admin side', 'You register everyone; random teams are formed and each person gets a login.']
-                  ].map(([value, label, hint]) => (
+                    [TEAM_FORMATION.PARTICIPANTS, 'Participants side', 'A team leader registers the whole squad ("Register your squad").'],
+                    [TEAM_FORMATION.ADMIN, 'Admin side', 'Each student registers individually ("Register yourself") or by QR; you form random teams.']
+                  ].map(([value, text, hint]) => (
                     <button
                       key={value}
                       type="button"
                       onClick={() => setCreateForm({ ...createForm, teamFormation: value })}
-                      className={`p-3 rounded-xl border text-left cursor-pointer ${createForm.teamFormation === value ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-200 text-slate-700'}`}
+                      className={`p-3 rounded-xl border text-left cursor-pointer ${createForm.teamFormation === value ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-800'}`}
                     >
-                      <span className="block text-xs font-bold">{label}</span>
-                      <span className={`block text-[11px] mt-0.5 ${createForm.teamFormation === value ? 'text-blue-100' : 'text-slate-500'}`}>{hint}</span>
+                      <span className="block text-sm font-bold">{text}</span>
+                      <span className={`block text-[11px] mt-0.5 ${createForm.teamFormation === value ? 'text-blue-100' : 'text-slate-600'}`}>{hint}</span>
                     </button>
                   ))}
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 gap-2 max-w-sm">
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-700 mb-1">Min Team Size</label>
-                    <input type="number" min="1" value={createForm.minTeamSize} onChange={(e) => setCreateForm({ ...createForm, minTeamSize: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-mono" />
+                    <label htmlFor="ch-min" className="block text-[11px] font-bold text-slate-800 mb-1">Min team size</label>
+                    <input id="ch-min" type="number" min="1" value={createForm.minTeamSize} onChange={(e) => setCreateForm({ ...createForm, minTeamSize: e.target.value })} className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm font-mono text-slate-900" />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold text-slate-700 mb-1">Max Team Size</label>
-                    <input type="number" min="1" value={createForm.maxTeamSize} onChange={(e) => setCreateForm({ ...createForm, maxTeamSize: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-mono" />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-700 mb-1">Completion Time (hours)</label>
-                    <input type="number" min="0" max="240" value={createForm.durationHours} onChange={(e) => setCreateForm({ ...createForm, durationHours: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-mono" />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-700 mb-1">+ Minutes</label>
-                    <input type="number" min="0" max="59" value={createForm.durationMins} onChange={(e) => setCreateForm({ ...createForm, durationMins: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-mono" />
+                    <label htmlFor="ch-max" className="block text-[11px] font-bold text-slate-800 mb-1">Max team size</label>
+                    <input id="ch-max" type="number" min="1" value={createForm.maxTeamSize} onChange={(e) => setCreateForm({ ...createForm, maxTeamSize: e.target.value })} className="w-full px-2.5 py-2 rounded-lg border border-slate-300 text-sm font-mono text-slate-900" />
                   </div>
                 </div>
-                <p className="text-[10px] text-slate-500">The countdown starts only when you press Start in “Sprint Controls”.</p>
-              </div>
+              </section>
 
-              {/* Hackathon Logo Input (URL, Google Drive, or File Upload) */}
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <Image className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Hackathon Custom Logo</span>
-                  </label>
-                  <div className="flex items-center gap-1 p-0.5 bg-slate-200 rounded-lg text-[10px] font-bold">
+              {/* Step 4: registration deadline */}
+              <section className="space-y-3">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">Step 4 · Registration Deadline</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {[[true, 'Yes, set a deadline', 'Registrations close automatically at a date and time.'], [false, 'No deadline', 'Registrations stay open until you press "Stop registrations".']].map(([has, text, hint]) => (
                     <button
+                      key={text}
                       type="button"
-                      onClick={() => setCreateForm({ ...createForm, logoInputMode: 'link' })}
-                      className={`px-2.5 py-0.5 rounded-md transition-all cursor-pointer ${
-                        createForm.logoInputMode === 'link' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600'
-                      }`}
+                      onClick={() => setCreateForm({ ...createForm, hasDeadline: has })}
+                      className={`p-3 rounded-xl border text-left cursor-pointer ${createForm.hasDeadline === has ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-300 text-slate-800'}`}
                     >
-                      Link / Google Drive
+                      <span className="block text-sm font-bold">{text}</span>
+                      <span className={`block text-[11px] mt-0.5 ${createForm.hasDeadline === has ? 'text-blue-100' : 'text-slate-600'}`}>{hint}</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setCreateForm({ ...createForm, logoInputMode: 'upload' })}
-                      className={`px-2.5 py-0.5 rounded-md transition-all cursor-pointer ${
-                        createForm.logoInputMode === 'upload' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600'
-                      }`}
-                    >
-                      Upload File
-                    </button>
-                  </div>
+                  ))}
                 </div>
-
-                {createForm.logoInputMode === 'link' ? (
-                  <div>
+                {createForm.hasDeadline && (
+                  <div className="max-w-xs">
+                    <label htmlFor="ch-deadline" className="block text-xs font-bold text-slate-800 mb-1">Date and time *</label>
                     <input
-                      type="url"
-                      placeholder="Paste direct image URL or Google Drive share link (e.g. drive.google.com/file/d/...)"
-                      value={createForm.logoUrl}
-                      onChange={(e) => setCreateForm({ ...createForm, logoUrl: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono"
-                    />
-                    <p className="text-[10px] text-slate-500 mt-1">
-                      Google Drive links (public/anyone with link) are automatically converted into direct embeddable images.
-                    </p>
-                  </div>
-                ) : (
-                  <div>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleLogoFileUpload}
-                      className="w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
+                      id="ch-deadline"
+                      type="datetime-local"
+                      required
+                      value={createForm.registrationDeadline}
+                      onChange={(e) => setCreateForm({ ...createForm, registrationDeadline: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-lg border border-slate-300 text-sm text-slate-900"
                     />
                   </div>
                 )}
-
-                {/* Logo Live Preview */}
-                {createForm.logoUrl && (
-                  <div className="flex items-center gap-3 pt-1">
-                    <div className="w-12 h-12 rounded-xl bg-slate-900 border border-slate-300 p-1 flex items-center justify-center overflow-hidden shrink-0">
-                      <img
-                        src={formatHackathonLogoUrl(createForm.logoUrl)}
-                        alt="Logo Preview"
-                        className="w-full h-full object-contain"
-                        onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                      />
-                    </div>
-                    <div className="text-xs">
-                      <span className="font-bold text-slate-700 block">Logo Ready &amp; Verified</span>
-                      <button
-                        type="button"
-                        onClick={() => setCreateForm({ ...createForm, logoUrl: '' })}
-                        className="text-[11px] text-red-600 hover:underline font-semibold cursor-pointer"
-                      >
-                        Remove Logo
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Full Description</label>
-                <textarea
-                  rows={3}
-                  value={createForm.description}
-                  onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-700 mb-1">Registration Deadline</label>
-                  <input
-                    type="datetime-local"
-                    value={createForm.registrationDeadline}
-                    onChange={(e) => setCreateForm({ ...createForm, registrationDeadline: e.target.value })}
-                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-[11px]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-700 mb-1">Statement Locking Cutoff</label>
-                  <input
-                    type="datetime-local"
-                    value={createForm.statementLockDeadline}
-                    onChange={(e) => setCreateForm({ ...createForm, statementLockDeadline: e.target.value })}
-                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-[11px]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-700 mb-1">Kickoff Start Time</label>
-                  <input
-                    type="datetime-local"
-                    value={createForm.kickoffTime}
-                    onChange={(e) => setCreateForm({ ...createForm, kickoffTime: e.target.value })}
-                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-[11px]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold text-slate-700 mb-1">Submission Deadline</label>
-                  <input
-                    type="datetime-local"
-                    value={createForm.submissionDeadline}
-                    onChange={(e) => setCreateForm({ ...createForm, submissionDeadline: e.target.value })}
-                    className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-[11px]"
-                  />
-                </div>
-              </div>
+                <p className="text-[11px] text-slate-600">
+                  After creating: add problem statements (released when you choose), set the submission end time and press Start Hackathon in Sprint Controls.
+                </p>
+              </section>
 
               <div className="pt-3 flex justify-end gap-2">
                 <button
