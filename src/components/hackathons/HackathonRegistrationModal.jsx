@@ -72,12 +72,12 @@ export const HackathonRegistrationModal = ({
   };
 
   // Confirm Registration & Pay Fee
-  const handleConfirmRegistration = () => {
+  const handleConfirmRegistration = async () => {
     setIsSubmitting(true);
     setErrorMsg('');
 
     try {
-      const registered = registerHackathonTeam({
+      const registered = await registerHackathonTeam({
         hackathonId: hackathon.id,
         teamName,
         teamSize,
@@ -93,7 +93,7 @@ export const HackathonRegistrationModal = ({
       }
     } catch (err) {
       console.error('Registration failed:', err);
-      setErrorMsg('Failed to process squad registration. Please try again.');
+      setErrorMsg(err?.message || 'Failed to process squad registration. Please try again.');
     } finally {
       setIsSubmitting(false);
     }

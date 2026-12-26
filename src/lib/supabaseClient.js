@@ -800,17 +800,21 @@ export const saveHackathonToSupabase = async (item) => {
       raw_data: item,
       updated_at: new Date().toISOString()
     };
-    await supabase.from('hackathons').upsert([payload], { onConflict: 'id' });
+    const { error } = await supabase.from('hackathons').upsert([payload], { onConflict: 'id' });
+    if (error) throw error;
   } catch (err) {
     console.warn('Supabase save hackathon error:', err);
+    throw new Error('Could not save the hackathon to the database. Please check your connection and try again.');
   }
 };
 
 export const deleteHackathonFromSupabase = async (id) => {
   try {
-    await supabase.from('hackathons').delete().eq('id', id);
+    const { error } = await supabase.from('hackathons').delete().eq('id', id);
+    if (error) throw error;
   } catch (err) {
     console.warn('Supabase delete hackathon error:', err);
+    throw new Error('Could not delete the hackathon from the database. Please check your connection and try again.');
   }
 };
 
@@ -891,17 +895,21 @@ export const saveHackathonRegistrationToSupabase = async (reg) => {
       raw_data: reg,
       updated_at: new Date().toISOString()
     };
-    await supabase.from('hackathon_registrations').upsert([payload], { onConflict: 'id' });
+    const { error } = await supabase.from('hackathon_registrations').upsert([payload], { onConflict: 'id' });
+    if (error) throw error;
   } catch (err) {
     console.warn('Supabase save hackathon registration error:', err);
+    throw new Error('Could not save the team to the database. Please check your connection and try again.');
   }
 };
 
 export const deleteHackathonRegistrationFromSupabase = async (id) => {
   try {
-    await supabase.from('hackathon_registrations').delete().eq('id', id);
+    const { error } = await supabase.from('hackathon_registrations').delete().eq('id', id);
+    if (error) throw error;
   } catch (err) {
     console.warn('Supabase delete hackathon registration error:', err);
+    throw new Error('Could not delete the team from the database. Please check your connection and try again.');
   }
 };
 

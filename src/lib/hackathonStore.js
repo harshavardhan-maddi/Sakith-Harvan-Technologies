@@ -5,7 +5,8 @@ import {
   deleteHackathonFromSupabase,
   fetchHackathonRegistrationsFromSupabase,
   saveHackathonRegistrationToSupabase,
-  deleteHackathonRegistrationFromSupabase
+  deleteHackathonRegistrationFromSupabase,
+  supabase
 } from './supabaseClient';
 import { notify } from './uiDialogs';
 
@@ -14,323 +15,131 @@ const STORAGE_KEYS = {
   REGISTRATIONS: 'sh_hackathon_registrations',
 };
 
-// Initial Seed Data: 1 Premier Active Hackathon, 1 Past Completed Hackathon with Hall of Fame Winners
-export const INITIAL_HACKATHONS = [
-  {
-    id: 'HCK-AI-2026',
-    title: 'CodeSprint 2026: Enterprise AI & Agentic Systems',
-    tagline: 'Build autonomous agents, generative workflows, and high-performance cloud architectures.',
-    description: 'A 48-hour national level engineering hackathon challenging the brightest minds to architect, train, and deploy real-world enterprise agentic systems. Form your squad, choose an industry problem statement, and build production-grade solutions evaluated by founders and tech leads.',
-    theme: 'Enterprise AI & Autonomous Agents',
-    logoUrl: '',
-    entryFee: 299, // ₹299 per team
-    minTeamSize: 2,
-    maxTeamSize: 4,
-    status: 'active', // 'upcoming' | 'active' | 'completed'
-    registrationDeadline: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString(), // 5 days from now
-    statementLockDeadline: new Date(Date.now() + 5.5 * 24 * 60 * 60 * 1000).toISOString(), // Problem statement locking deadline fixed by admin
-    statementsLocked: false, // Admin manual lock switch for statement selection
-    kickoffTime: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000).toISOString(),
-    submissionDeadline: new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString(),
-    statementsReleased: true, // Admin release toggle for full details & deployment start
-    submissionsClosed: false,
-    problemStatements: [
-      {
-        id: 'PS-01',
-        title: 'Autonomous Multi-Agent ERP Reconciliation Engine',
-        track: 'Agentic AI / FinTech',
-        summary: 'Design an autonomous agent network that ingests conflicting invoices, bank statements, and ledger entries, reconciles discrepancies, and prepares audited reports.',
-        fullDetails: 'Enterprise finance teams spend thousands of hours reconciling purchase orders with GST invoices and bank settlements. Your team must architect an autonomous multi-agent pipeline using LangChain/CrewAI or native LLM function calling. The system must flag duplicate transactions, handle vendor name fuzzy matching, calculate tax variances, and output structured accounting JSONs with explainable audit trails.',
-        rules: '1. Solution must run locally or on free tier cloud with documented test credentials.\n2. Must handle messy PDF/CSV formats.\n3. Latency per invoice reconciliation under 4 seconds.\n4. Clean git commit history required.',
-        evaluationCriteria: 'Architecture (25%), Agent Autonomy & Accuracy (35%), Error Resilience (20%), UI Dashboard (20%)',
-        starterRepoUrl: 'https://github.com/sakith-harvan/erp-agent-starter'
-      },
-      {
-        id: 'PS-02',
-        title: 'Zero-Knowledge Decentralized Identity for Campus Verification',
-        track: 'Cyber Security & Web3',
-        summary: 'Build a tamper-proof verification portal where university students can prove their academic credentials without revealing personally identifiable information.',
-        fullDetails: 'Create a decentralized or cryptographically signed verifiable credential system for university certificates and internship evaluations. Students hold a digital identity wallet; employers verify claims (e.g. CGPA >= 8.0, graduated in 2026, completed AI internship) via zero-knowledge proofs without exposing full marksheets or personal IDs.',
-        rules: '1. Cryptographic signatures must be verifiable client-side.\n2. Include interactive demo with student wallet and employer scanner.\n3. Must adhere to strict privacy safeguards.',
-        evaluationCriteria: 'Security Posture (30%), Cryptographic Correctness (30%), User Experience (25%), Documentation (15%)',
-        starterRepoUrl: 'https://github.com/sakith-harvan/zk-verify-starter'
-      },
-      {
-        id: 'PS-03',
-        title: 'Edge AI Real-Time Defect Detection in Semiconductor Wafers',
-        track: 'Computer Vision & IoT',
-        summary: 'Develop a lightweight edge-optimized computer vision pipeline to detect micro-cracks and solder anomalies in sub-second inference speed.',
-        fullDetails: 'Semiconductor packaging requires sub-millimeter visual inspection at 30+ frames per second. Build a browser-based or lightweight containerized vision service that highlights defect bounding boxes, classifies defect severity (Critical, Minor, False Positive), and streams telemetry to an edge management dashboard.',
-        rules: '1. Model inference time must be <= 50ms per frame.\n2. Must include sample dataset testing script.\n3. Web dashboard with live camera or video stream mockup.',
-        evaluationCriteria: 'Model Precision/Recall (35%), Inference Latency (25%), Dashboard UI/UX (25%), Edge Deployment Readability (15%)',
-        starterRepoUrl: 'https://github.com/sakith-harvan/edge-vision-starter'
-      }
-    ],
-    winners: null,
-    createdAt: '2026-10-25T10:00:00.000Z'
-  },
-  {
-    id: 'HCK-SHT-2025',
-    title: 'National SaaS Buildathon 2025: Cloud Microservices',
-    tagline: 'High-throughput distributed systems & multi-tenant SaaS platforms.',
-    description: 'Over 140 collegiate engineering squads competed to construct resilient, auto-scaling multi-tenant microservices. The grand finale took place at Sakith Harvan Tech Hub with live demo evaluations.',
-    theme: 'Cloud Architecture & Distributed SaaS',
-    entryFee: 199,
-    minTeamSize: 2,
-    maxTeamSize: 4,
-    status: 'completed',
-    registrationDeadline: '2025-11-10T18:00:00.000Z',
-    kickoffTime: '2025-11-12T09:00:00.000Z',
-    submissionDeadline: '2025-11-14T21:00:00.000Z',
-    statementsReleased: true,
-    submissionsClosed: true,
-    problemStatements: [
-      {
-        id: 'PS-2025-01',
-        title: 'Real-Time Global Rate Limiter & Edge DDoS Mitigator',
-        track: 'Distributed Systems',
-        summary: 'High-performance token bucket distributed rate limiter with Redis and sliding window counter.',
-        fullDetails: 'Built to withstand 50,000 req/sec burst traffic with sub-millisecond edge decisions.',
-        rules: 'Zero external cloud licensing fees allowed.',
-        evaluationCriteria: 'Throughput (40%), Fault Tolerance (30%), Code Cleanliness (30%)',
-        starterRepoUrl: ''
-      }
-    ],
-    winners: {
-      first: {
-        place: '1st Place Winner',
-        badge: '🏆 Champion',
-        teamId: 'SA104',
-        teamName: 'CyberKnights',
-        teamLeader: 'Kavya Sharma',
-        college: 'IIT Madras',
-        problemStatementId: 'PS-2025-01',
-        problemStatementTitle: 'Real-Time Global Rate Limiter & Edge DDoS Mitigator',
-        deployedUrl: 'https://cyberknights-limiter.demo.app',
-        githubUrl: 'https://github.com/cyberknights/global-rate-limiter',
-        prize: '₹25,000 Cash + Direct PPO Fast-Track',
-        remarks: 'Flawless Redis sliding-window implementation handling 65,000 req/sec benchmark with zero dropped packets.'
-      },
-      second: {
-        place: '2nd Place (1st Runner Up)',
-        badge: '🥈 Runner Up',
-        teamId: 'SA118',
-        teamName: 'ByteBrigade',
-        teamLeader: 'Rohan Varma',
-        college: 'NIT Warangal',
-        problemStatementId: 'PS-2025-01',
-        problemStatementTitle: 'Real-Time Global Rate Limiter & Edge DDoS Mitigator',
-        deployedUrl: 'https://bytebrigade-edge.demo.app',
-        githubUrl: 'https://github.com/bytebrigade/edge-mitigator',
-        prize: '₹15,000 Cash + Industrial Internship Voucher',
-        remarks: 'Implemented ultra-fast eBPF packet inspection with outstanding metrics dashboard.'
-      },
-      third: {
-        place: '3rd Place (2nd Runner Up)',
-        badge: '🥉 2nd Runner Up',
-        teamId: 'SA129',
-        teamName: 'NeuralNova',
-        teamLeader: 'Ananya Reddy',
-        college: 'BITS Pilani',
-        problemStatementId: 'PS-2025-01',
-        problemStatementTitle: 'Real-Time Global Rate Limiter & Edge DDoS Mitigator',
-        deployedUrl: 'https://neuralnova-cloud.demo.app',
-        githubUrl: 'https://github.com/neuralnova/distributed-limiter',
-        prize: '₹10,000 Cash + Cloud Credits',
-        remarks: 'Innovative adaptive ML thresholding for anomaly burst detection.'
-      }
-    },
-    createdAt: '2025-10-01T10:00:00.000Z'
-  }
-];
-
-export const INITIAL_REGISTRATIONS = [
-  {
-    id: 'SHTNXR1025',
-    hackathonId: 'HCK-AI-2026',
-    teamName: 'Nexus',
-    teamSize: 3,
-    password: 'NEXSHT3SHTNXR1025', // Formula: NEX + SHT + 3 + SHTNXR1025
-    problemStatementId: 'PS-01',
-    problemStatementTitle: 'Autonomous Multi-Agent ERP Reconciliation Engine',
-    members: [
-      { name: 'Arjun Nambiar', mobile: '+91 9876543210', email: 'arjun.nexus@gmail.com', college: 'Vellore Institute of Technology', location: 'Chennai', isLeader: true },
-      { name: 'Priya Patel', mobile: '+91 9876543211', email: 'priya.patel@gmail.com', college: 'Vellore Institute of Technology', location: 'Chennai', isLeader: false },
-      { name: 'Siddharth Rao', mobile: '+91 9876543212', email: 'sid.rao@gmail.com', college: 'SRM University', location: 'Bengaluru', isLeader: false }
-    ],
-    entryFeePaid: true,
-    paymentDetails: {
-      transactionId: 'TXN-HCK-94812',
-      amount: 299,
-      paidAt: '2026-10-28T14:20:00.000Z',
-      method: 'UPI / QR Instant'
-    },
-    registeredAt: '2026-10-28T14:20:00.000Z',
-    deploymentStarted: true,
-    deploymentStartedAt: '2026-10-29T10:00:00.000Z',
-    submission: {
-      liveUrl: 'https://nexus-erp-reconcile.demo.app',
-      githubUrl: 'https://github.com/arjun-nambiar/nexus-erp-agent',
-      testCredentials: {
-        login: 'demo_auditor@sakithharvan.com',
-        password: 'SHT@DemoPassword2026',
-        apiKeys: 'sk-demo-sht-testkey-8912'
-      },
-      workingNotes: 'Open the live URL, click "Load Sample Ledger", and hit "Run Multi-Agent Audit". Real-time SSE streaming will show ledger reconciliation.',
-      remarks: 'Docker compose file included in GitHub repo for zero-config local run.',
-      submittedAt: '2026-10-30T16:45:00.000Z'
-    }
-  },
-  {
-    id: 'SHTNXR1031',
-    hackathonId: 'HCK-AI-2026',
-    teamName: 'AlgoTitans',
-    teamSize: 2,
-    password: 'ALGSHT2SHTNXR1031',
-    problemStatementId: 'PS-02',
-    problemStatementTitle: 'Zero-Knowledge Decentralized Identity for Campus Verification',
-    members: [
-      { name: 'Deepak Varma', mobile: '+91 9876500001', email: 'deepak.v@gmail.com', college: 'Osmania University', location: 'Hyderabad', isLeader: true },
-      { name: 'Sneha Kulkarni', mobile: '+91 9876500002', email: 'sneha.k@gmail.com', college: 'Osmania University', location: 'Hyderabad', isLeader: false }
-    ],
-    entryFeePaid: true,
-    paymentDetails: {
-      transactionId: 'TXN-HCK-94888',
-      amount: 299,
-      paidAt: '2026-10-29T11:15:00.000Z',
-      method: 'Card / Net Banking'
-    },
-    registeredAt: '2026-10-29T11:15:00.000Z',
-    deploymentStarted: false,
-    deploymentStartedAt: null,
-    submission: null
-  }
-];
-
-// Helper to get stored hackathons
-export const getStoredHackathons = () => {
+// ---------------------------------------------------------------------------
+// Storage & sync. The Supabase database is the single source of truth: every
+// device shows exactly what is in the database. localStorage is only a cache
+// for a fast first paint and for offline viewing.
+// ---------------------------------------------------------------------------
+const readCache = (key) => {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.HACKATHONS);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.HACKATHONS, JSON.stringify(INITIAL_HACKATHONS));
-      return INITIAL_HACKATHONS;
-    }
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : INITIAL_HACKATHONS;
-  } catch (err) {
-    console.error('Failed to read hackathons from storage:', err);
-    return INITIAL_HACKATHONS;
+    const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
   }
 };
 
-// Background Sync from Supabase PostgreSQL Database
+const writeCache = (key, list, eventName) => {
+  try {
+    localStorage.setItem(key, JSON.stringify(list));
+  } catch (err) {
+    console.warn(`Failed to cache ${key}:`, err);
+  }
+  window.dispatchEvent(new CustomEvent(eventName, { detail: list }));
+};
+
+const HACKATHONS_EVENT = 'sh_hackathons_updated';
+const REGISTRATIONS_EVENT = 'sh_hackathon_registrations_updated';
+
+export const getStoredHackathons = () => readCache(STORAGE_KEYS.HACKATHONS);
+
 export const syncHackathonsFromSupabase = async () => {
-  try {
-    const cloudHackathons = await fetchHackathonsFromSupabase();
-    if (cloudHackathons && Array.isArray(cloudHackathons)) {
-      if (cloudHackathons.length === 0) {
-        // If Supabase table is fresh/empty, seed initial hackathons so all devices have them
-        const local = getStoredHackathons();
-        if (local && local.length > 0) {
-          for (const h of local) {
-            saveHackathonToSupabase(h).catch(() => {});
-          }
-          return local;
-        }
-      }
-      localStorage.setItem(STORAGE_KEYS.HACKATHONS, JSON.stringify(cloudHackathons));
-      window.dispatchEvent(new CustomEvent('sh_hackathons_updated', { detail: cloudHackathons }));
-      return cloudHackathons;
-    }
-  } catch (e) {
-    console.warn('Error syncing hackathons from Supabase:', e);
-  }
-  return getStoredHackathons();
+  const cloud = await fetchHackathonsFromSupabase();
+  if (!Array.isArray(cloud)) return getStoredHackathons(); // offline: last known copy
+  writeCache(STORAGE_KEYS.HACKATHONS, cloud, HACKATHONS_EVENT);
+  return cloud;
 };
 
-// Helper to save stored hackathons and sync with Supabase
+const reportSaveError = (err) => {
+  console.warn(err);
+  notify(err?.message || 'Could not save to the database. Please try again.', { title: 'Not saved' });
+};
+
+/**
+ * Save the hackathon list. Only hackathons that actually changed are written to the
+ * database, so a device with an old copy can never bring back a deleted hackathon.
+ * Deleting is done only with deleteHackathon().
+ */
 export const saveStoredHackathons = (hackathons) => {
-  try {
-    const prev = getStoredHackathons();
-    localStorage.setItem(STORAGE_KEYS.HACKATHONS, JSON.stringify(hackathons));
-    window.dispatchEvent(new CustomEvent('sh_hackathons_updated', { detail: hackathons }));
-
-    // Detect deleted items and remove from Supabase
-    const currentIds = new Set(hackathons.map(h => h.id));
-    const deleted = prev.filter(p => !currentIds.has(p.id));
-    for (const d of deleted) {
-      deleteHackathonFromSupabase(d.id).catch(() => {});
-    }
-
-    // Upsert items to Supabase
-    for (const h of hackathons) {
-      saveHackathonToSupabase(h).catch(() => {});
-    }
-  } catch (err) {
-    console.error('Failed to save hackathons to storage:', err);
-  }
+  const prev = new Map(getStoredHackathons().map((h) => [h.id, JSON.stringify(h)]));
+  writeCache(STORAGE_KEYS.HACKATHONS, hackathons, HACKATHONS_EVENT);
+  const changed = hackathons.filter((h) => prev.get(h.id) !== JSON.stringify(h));
+  return Promise.all(changed.map((h) => saveHackathonToSupabase(h))).catch((err) => {
+    reportSaveError(err);
+    syncHackathonsFromSupabase();
+    throw err;
+  });
 };
 
-// Helper to delete a specific hackathon
+export const saveHackathon = async (hackathon) => {
+  await saveHackathonToSupabase(hackathon);
+  const list = getStoredHackathons();
+  const exists = list.some((h) => h.id === hackathon.id);
+  writeCache(
+    STORAGE_KEYS.HACKATHONS,
+    exists ? list.map((h) => (h.id === hackathon.id ? hackathon : h)) : [hackathon, ...list],
+    HACKATHONS_EVENT
+  );
+  return hackathon;
+};
+
+/** Permanently delete a hackathon with its teams and participants (all devices). */
 export const deleteHackathon = async (id) => {
-  const current = getStoredHackathons();
-  const updated = current.filter(h => h.id !== id);
-  localStorage.setItem(STORAGE_KEYS.HACKATHONS, JSON.stringify(updated));
-  window.dispatchEvent(new CustomEvent('sh_hackathons_updated', { detail: updated }));
+  const { error: regError } = await supabase.from('hackathon_registrations').delete().eq('hackathon_id', id);
+  if (regError) throw new Error('Could not delete the hackathon teams. Please try again.');
+  const { error: partError } = await supabase.from('hackathon_participants').delete().eq('hackathon_id', id);
+  if (partError && partError.code !== '42P01') throw new Error('Could not delete the hackathon participants. Please try again.');
   await deleteHackathonFromSupabase(id);
+  const updated = getStoredHackathons().filter((h) => h.id !== id);
+  writeCache(STORAGE_KEYS.HACKATHONS, updated, HACKATHONS_EVENT);
+  writeCache(
+    STORAGE_KEYS.REGISTRATIONS,
+    getStoredHackathonRegistrations().filter((r) => r.hackathonId !== id),
+    REGISTRATIONS_EVENT
+  );
   return updated;
 };
 
-// Helper to get stored registrations
-export const getStoredHackathonRegistrations = () => {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.REGISTRATIONS);
-    if (!raw) {
-      localStorage.setItem(STORAGE_KEYS.REGISTRATIONS, JSON.stringify(INITIAL_REGISTRATIONS));
-      return INITIAL_REGISTRATIONS;
-    }
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : INITIAL_REGISTRATIONS;
-  } catch (err) {
-    console.error('Failed to read hackathon registrations from storage:', err);
-    return INITIAL_REGISTRATIONS;
-  }
-};
+export const getStoredHackathonRegistrations = () => readCache(STORAGE_KEYS.REGISTRATIONS);
 
-// Background Sync registrations from Supabase
 export const syncHackathonRegistrationsFromSupabase = async () => {
-  try {
-    const cloudRegs = await fetchHackathonRegistrationsFromSupabase();
-    if (cloudRegs && Array.isArray(cloudRegs)) {
-      localStorage.setItem(STORAGE_KEYS.REGISTRATIONS, JSON.stringify(cloudRegs));
-      window.dispatchEvent(new CustomEvent('sh_hackathon_registrations_updated', { detail: cloudRegs }));
-      return cloudRegs;
-    }
-  } catch (e) {
-    console.warn('Error syncing hackathon registrations from Supabase:', e);
-  }
-  return getStoredHackathonRegistrations();
+  const cloud = await fetchHackathonRegistrationsFromSupabase();
+  if (!Array.isArray(cloud)) return getStoredHackathonRegistrations();
+  writeCache(STORAGE_KEYS.REGISTRATIONS, cloud, REGISTRATIONS_EVENT);
+  return cloud;
 };
 
-// Helper to save stored registrations and sync with Supabase
+/** Save registrations: only changed teams are written; nothing is deleted implicitly. */
 export const saveStoredHackathonRegistrations = (registrations) => {
-  try {
-    const prev = getStoredHackathonRegistrations();
-    localStorage.setItem(STORAGE_KEYS.REGISTRATIONS, JSON.stringify(registrations));
-    window.dispatchEvent(new CustomEvent('sh_hackathon_registrations_updated', { detail: registrations }));
+  const prev = new Map(getStoredHackathonRegistrations().map((r) => [r.id, JSON.stringify(r)]));
+  writeCache(STORAGE_KEYS.REGISTRATIONS, registrations, REGISTRATIONS_EVENT);
+  const changed = registrations.filter((r) => prev.get(r.id) !== JSON.stringify(r));
+  return Promise.all(changed.map((r) => saveHackathonRegistrationToSupabase(r))).catch((err) => {
+    reportSaveError(err);
+    syncHackathonRegistrationsFromSupabase();
+    throw err;
+  });
+};
 
-    const currentIds = new Set(registrations.map(r => r.id));
-    const deleted = prev.filter(p => !currentIds.has(p.id));
-    for (const d of deleted) {
-      deleteHackathonRegistrationFromSupabase(d.id).catch(() => {});
-    }
+export const saveHackathonTeam = async (team) => {
+  await saveHackathonRegistrationToSupabase(team);
+  const list = getStoredHackathonRegistrations();
+  const exists = list.some((r) => r.id === team.id);
+  writeCache(
+    STORAGE_KEYS.REGISTRATIONS,
+    exists ? list.map((r) => (r.id === team.id ? team : r)) : [team, ...list],
+    REGISTRATIONS_EVENT
+  );
+  return team;
+};
 
-    for (const r of registrations) {
-      saveHackathonRegistrationToSupabase(r).catch(() => {});
-    }
-  } catch (err) {
-    console.error('Failed to save hackathon registrations to storage:', err);
-  }
+export const deleteHackathonTeam = async (id) => {
+  await deleteHackathonRegistrationFromSupabase(id);
+  writeCache(
+    STORAGE_KEYS.REGISTRATIONS,
+    getStoredHackathonRegistrations().filter((r) => r.id !== id),
+    REGISTRATIONS_EVENT
+  );
 };
 
 /**
@@ -404,7 +213,7 @@ export const generateTeamPassword = (teamName, teamSize, teamId) => {
 /**
  * Register a new team for a hackathon
  */
-export const registerHackathonTeam = ({
+export const registerHackathonTeam = async ({
   hackathonId,
   teamName,
   teamSize,
@@ -412,7 +221,6 @@ export const registerHackathonTeam = ({
   members,
   entryFee
 }) => {
-  const registrations = getStoredHackathonRegistrations();
   const teamId = generateTeamId();
   const password = generateTeamPassword(teamName, teamSize, teamId);
 
@@ -451,96 +259,8 @@ export const registerHackathonTeam = ({
     submission: null
   };
 
-  const updated = [newRegistration, ...registrations];
-  saveStoredHackathonRegistrations(updated);
+  await saveHackathonTeam(newRegistration);
   return newRegistration;
-};
-
-/**
- * Select / Lock problem statement for registered team (within admin deadline)
- */
-export const lockTeamProblemStatement = (teamId, problemStatementId) => {
-  const registrations = getStoredHackathonRegistrations();
-  const hackathons = getStoredHackathons();
-
-  const target = registrations.find(r => r.id.toUpperCase() === teamId.toUpperCase());
-  if (!target) return null;
-
-  const hackathon = hackathons.find(h => h.id === target.hackathonId);
-  const selectedPS = hackathon?.problemStatements?.find(ps => ps.id === problemStatementId);
-
-  const updated = registrations.map(reg => {
-    if (reg.id.toUpperCase() === teamId.toUpperCase()) {
-      return {
-        ...reg,
-        problemStatementId: selectedPS ? selectedPS.id : problemStatementId,
-        problemStatementTitle: selectedPS ? selectedPS.title : 'Selected Statement',
-        statementLocked: true,
-        statementLockedAt: new Date().toISOString()
-      };
-    }
-    return reg;
-  });
-
-  saveStoredHackathonRegistrations(updated);
-  return updated.find(r => r.id.toUpperCase() === teamId.toUpperCase());
-};
-
-/**
- * Authenticate team login
- */
-export const authenticateHackathonTeam = (teamId, password) => {
-  if (!teamId || !password) return null;
-  const registrations = getStoredHackathonRegistrations();
-  const cleanId = teamId.trim().toUpperCase();
-  const cleanPass = password.trim().toUpperCase();
-
-  const found = registrations.find(r => 
-    r.id.toUpperCase() === cleanId && 
-    r.password.toUpperCase() === cleanPass
-  );
-
-  return found || null;
-};
-
-/**
- * Update Team Project Submission
- */
-export const updateTeamSubmission = (teamId, submissionData) => {
-  const registrations = getStoredHackathonRegistrations();
-  const updated = registrations.map(reg => {
-    if (reg.id.toUpperCase() === teamId.toUpperCase()) {
-      return {
-        ...reg,
-        submission: {
-          ...submissionData,
-          submittedAt: new Date().toISOString()
-        }
-      };
-    }
-    return reg;
-  });
-  saveStoredHackathonRegistrations(updated);
-  return updated.find(r => r.id.toUpperCase() === teamId.toUpperCase());
-};
-
-/**
- * Start deployment timer for team
- */
-export const markDeploymentStarted = (teamId) => {
-  const registrations = getStoredHackathonRegistrations();
-  const updated = registrations.map(reg => {
-    if (reg.id.toUpperCase() === teamId.toUpperCase()) {
-      return {
-        ...reg,
-        deploymentStarted: true,
-        deploymentStartedAt: reg.deploymentStartedAt || new Date().toISOString()
-      };
-    }
-    return reg;
-  });
-  saveStoredHackathonRegistrations(updated);
-  return updated.find(r => r.id.toUpperCase() === teamId.toUpperCase());
 };
 
 /**

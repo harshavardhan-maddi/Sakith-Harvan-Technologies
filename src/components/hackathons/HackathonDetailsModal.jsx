@@ -4,6 +4,7 @@ import {
   ExternalLink, ArrowRight, HelpCircle, Trophy, Code2, CheckCircle2, ChevronRight, Rocket, Maximize2
 } from 'lucide-react';
 import { HackathonHelpProcess } from './HackathonHelpProcess';
+import { isAdminFormed } from '../../lib/hackathonTeamsStore';
 
 export const HackathonDetailsModal = ({
   isOpen,
@@ -17,6 +18,7 @@ export const HackathonDetailsModal = ({
 
   if (!isOpen || !hackathon) return null;
 
+  const adminFormed = isAdminFormed(hackathon);
   const isClosed = hackathon.status === 'completed' || (
     hackathon.registrationDeadline && new Date() > new Date(hackathon.registrationDeadline)
   );
@@ -56,7 +58,7 @@ export const HackathonDetailsModal = ({
             Squad Workspace Login
           </button>
 
-          {!isClosed && (
+          {!isClosed && !adminFormed && (
             <button
               onClick={() => {
                 onClose();
@@ -333,7 +335,12 @@ export const HackathonDetailsModal = ({
               Squad Workspace Login
             </button>
 
-            {!isClosed && (
+            {adminFormed && (
+              <span className="flex-1 sm:flex-initial text-xs text-slate-600 font-semibold">
+                Teams are formed by the organiser. Sign in with the login ID and password shared with you.
+              </span>
+            )}
+            {!isClosed && !adminFormed && (
               <button
                 onClick={() => {
                   onClose();

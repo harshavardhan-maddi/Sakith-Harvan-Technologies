@@ -14,8 +14,12 @@ import {
   formatHackathonLogoUrl,
   syncHackathonsFromSupabase,
   syncHackathonRegistrationsFromSupabase,
-  deleteHackathon
+  deleteHackathon,
+  saveHackathon
 } from '../../lib/hackathonStore';
+import { TEAM_FORMATION, isAdminFormed, memberRole } from '../../lib/hackathonTeamsStore';
+import { AdminHackathonParticipants } from './AdminHackathonParticipants';
+import { AdminHackathonTimer } from './AdminHackathonTimer';
 import { supabase } from '../../lib/supabaseClient';
 import { confirmAction, notify } from '../../lib/uiDialogs';
 
@@ -42,8 +46,12 @@ export const AdminHackathonsManagement = () => {
     registrationDeadline: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16),
     statementLockDeadline: new Date(Date.now() + 7.5 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16),
     kickoffTime: new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16),
-    submissionDeadline: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16)
+    submissionDeadline: new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16),
+    teamFormation: TEAM_FORMATION.PARTICIPANTS,
+    durationHours: 24,
+    durationMins: 0
   });
+  const [creating, setCreating] = useState(false);
 
   const handleLogoFileUpload = (e) => {
     const file = e.target.files?.[0];
@@ -68,7 +76,8 @@ export const AdminHackathonsManagement = () => {
     fullDetails: '',
     rules: '',
     evaluationCriteria: '',
-    starterRepoUrl: ''
+    starterRepoUrl: '',
+    clues: ''
   });
 
   // Winner Announcement Selection State
@@ -158,8 +167,12 @@ export const AdminHackathonsManagement = () => {
   });
 
   // 1. Create New Hackathon
-  const handleCreateHackathon = (e) => {
+  const handleCreateHackathon = async (e) => {
     e.preventDefault();
+    if (Number(createForm.minTeamSize) < 1 || Number(createForm.maxTeamSize) < Number(createForm.minTeamSize)) {
+      notify('Max team size must be at least the min team size.', { title: 'Check team size' });
+      return;
+    }
     const newId = `HCK-${Date.now().toString().slice(-6)}`;
     const newHackathon = {
       id: newId,
@@ -181,16 +194,27 @@ export const AdminHackathonsManagement = () => {
       submissionsClosed: false,
       problemStatements: [],
       winners: null,
+      teamFormation: createForm.teamFormation,
+      durationMinutes: (Number(createForm.durationHours) || 0) * 60 + (Number(createForm.durationMins) || 0),
+      timerStartedAt: null,
+      timerEndsAt: null,
       createdAt: new Date().toISOString()
     };
 
-    const updated = [newHackathon, ...hackathons];
-    saveStoredHackathons(updated);
-    setHackathons(updated);
+    setCreating(true);
+    try {
+      await saveHackathon(newHackathon);
+    } catch (err) {
+      notify(err.message, { title: 'Not created' });
+      return;
+    } finally {
+      setCreating(false);
+    }
+    setHackathons(getStoredHackathons());
     setSelectedHackathonId(newId);
     setActiveStepTab('statements'); // Focus on adding problem statements next
     setIsCreateModalOpen(false);
-    triggerToast(`Hackathon "${newHackathon.title}" created successfully! Now proceed to next steps.`);
+    triggerToast(`Hackathon "${newHackathon.title}" created and published to all devices.`);
   };
 
   // 2. Add Problem Statement
@@ -198,15 +222,19 @@ export const AdminHackathonsManagement = () => {
     e.preventDefault();
     if (!currentHackathon) return;
 
+    const usedIds = new Set((currentHackathon.problemStatements || []).map((ps) => ps.id));
+    let psNumber = (currentHackathon.problemStatements?.length || 0) + 1;
+    while (usedIds.has(`PS-${String(psNumber).padStart(2, '0')}`)) psNumber += 1;
     const newStatement = {
-      id: `PS-${String((currentHackathon.problemStatements?.length || 0) + 1).padStart(2, '0')}`,
+      id: `PS-${String(psNumber).padStart(2, '0')}`,
       title: statementForm.title.trim(),
       track: statementForm.track.trim(),
       summary: statementForm.summary.trim(),
       fullDetails: statementForm.fullDetails.trim(),
       rules: statementForm.rules.trim(),
       evaluationCriteria: statementForm.evaluationCriteria.trim(),
-      starterRepoUrl: statementForm.starterRepoUrl.trim()
+      starterRepoUrl: statementForm.starterRepoUrl.trim(),
+      clues: statementForm.clues.trim()
     };
 
     const updatedHackathons = hackathons.map(h => {
@@ -229,7 +257,8 @@ export const AdminHackathonsManagement = () => {
       fullDetails: '',
       rules: '',
       evaluationCriteria: '',
-      starterRepoUrl: ''
+      starterRepoUrl: '',
+      clues: ''
     });
     triggerToast(`Problem statement "${newStatement.title}" added to ${currentHackathon.title}!`);
   };
@@ -259,15 +288,16 @@ export const AdminHackathonsManagement = () => {
       return;
     }
 
-    const updatedHackathons = hackathons.filter(h => h.id !== hckId);
-    saveStoredHackathons(updatedHackathons);
-    deleteHackathon(hckId);
+    let updatedHackathons;
+    try {
+      // Removes the hackathon, its teams and participants from the database (all devices).
+      updatedHackathons = await deleteHackathon(hckId);
+    } catch (err) {
+      notify(err.message, { title: 'Not deleted' });
+      return;
+    }
     setHackathons(updatedHackathons);
-
-    // Also remove registrations associated with this hackathon
-    const updatedRegistrations = registrations.filter(r => r.hackathonId !== hckId);
-    saveStoredHackathonRegistrations(updatedRegistrations);
-    setRegistrations(updatedRegistrations);
+    setRegistrations(getStoredHackathonRegistrations());
 
     // Select another hackathon or null if none remain
     const nextSelected = updatedHackathons.length > 0 ? updatedHackathons[0].id : null;
@@ -475,6 +505,16 @@ export const AdminHackathonsManagement = () => {
                 >
                   2. Sprint Controls &amp; Release
                 </button>
+                {isAdminFormed(currentHackathon) && (
+                  <button
+                    onClick={() => setActiveStepTab('participants')}
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      activeStepTab === 'participants' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Participants &amp; Teams
+                  </button>
+                )}
                 <button
                   onClick={() => setActiveStepTab('teams')}
                   className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
@@ -566,7 +606,7 @@ export const AdminHackathonsManagement = () => {
 
                       <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
                         <span className="text-slate-400 font-mono text-[11px]">
-                          Criteria: {ps.evaluationCriteria ? 'Set' : 'Standard'}
+                          {(ps.clues || '').split(/\r?\n/).filter((l) => l.trim()).length} clue(s) · Criteria: {ps.evaluationCriteria ? 'Set' : 'Standard'}
                         </span>
                         <button
                           onClick={() => handleDeleteStatement(ps.id)}
@@ -583,11 +623,17 @@ export const AdminHackathonsManagement = () => {
             </div>
           )}
 
+          {activeStepTab === 'participants' && isAdminFormed(currentHackathon) && (
+            <AdminHackathonParticipants hackathon={currentHackathon} teams={currentTeams} />
+          )}
+
           {/* ======================================================== */}
           {/* STEP 2: SPRINT TIMELINES & RELEASE CONTROLS              */}
           {/* ======================================================== */}
           {activeStepTab === 'timeline' && (
             <div className="space-y-6">
+              <AdminHackathonTimer hackathon={currentHackathon} />
+
               <div>
                 <h4 className="text-base font-bold text-slate-900">
                   Sprint Timelines &amp; Statement Release Switches
@@ -877,6 +923,7 @@ export const AdminHackathonsManagement = () => {
                               <h5 className="text-sm font-bold text-slate-900">
                                 Team {team.teamName} ({team.teamSize} Members)
                               </h5>
+                              {team.password ? (
                               <p className="text-[11px] text-slate-500 font-mono flex items-center gap-1.5">
                                 <span>Password: <code className="font-bold text-blue-700">{team.password}</code></span>
                                 <button
@@ -891,6 +938,9 @@ export const AdminHackathonsManagement = () => {
                                   <Copy className="w-3 h-3" />
                                 </button>
                               </p>
+                              ) : (
+                                <p className="text-[11px] text-slate-500">Random team · members sign in with their own participant logins</p>
+                              )}
                             </div>
                           </div>
 
@@ -921,7 +971,7 @@ export const AdminHackathonsManagement = () => {
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                           <div className="p-3 rounded-xl bg-slate-50 border border-slate-100">
                             <span className="font-bold text-slate-700 block mb-1">
-                              Team Leader: {leader.name || 'Not provided'}
+                              {memberRole(leader)}: {leader.name || 'Not provided'}
                             </span>
                             <div className="text-slate-500 space-y-0.5 text-[11px]">
                               <div>Phone: {leader.mobile || '-'}</div>
@@ -937,7 +987,7 @@ export const AdminHackathonsManagement = () => {
                             <div className="text-slate-500 space-y-0.5 text-[11px]">
                               {team.members?.slice(1).map((m, idx) => (
                                 <div key={idx}>
-                                  • {m.name} ({m.college}) - {m.mobile}
+                                  • {m.name} ({m.college}) - {m.mobile} · {memberRole(m)}
                                 </div>
                               ))}
                               {team.members?.length <= 1 && <div>Solo leader entry</div>}
@@ -982,6 +1032,18 @@ export const AdminHackathonsManagement = () => {
                                 </a>
                               )}
                             </div>
+
+                            {team.submission.proposedSolution && (
+                              <div className="text-[11px] text-slate-700 pt-1">
+                                <strong>Proposed Solution:</strong> {team.submission.proposedSolution}
+                                {team.submission.submittedBy && <span className="text-slate-500"> — submitted by {team.submission.submittedBy}</span>}
+                              </div>
+                            )}
+                            {team.submission.githubUrl && (
+                              <div className={`text-[10px] font-bold ${team.submission.githubVerified ? 'text-emerald-700' : 'text-amber-700'}`}>
+                                {team.submission.githubVerified ? '✓ GitHub repository verified public' : 'GitHub repository not verified (GitHub limit reached) — open the link to check'}
+                              </div>
+                            )}
 
                             {team.submission.testCredentials && (
                               <div className="text-[11px] text-slate-700 font-mono pt-1">
@@ -1271,6 +1333,46 @@ export const AdminHackathonsManagement = () => {
                 </div>
               </div>
 
+              {/* Team formation + completion time */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <span className="block text-xs font-bold text-slate-800">Team Formation *</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {[
+                    [TEAM_FORMATION.PARTICIPANTS, 'Participants side', 'Teams register themselves with their details.'],
+                    [TEAM_FORMATION.ADMIN, 'Admin side', 'You register everyone; random teams are formed and each person gets a login.']
+                  ].map(([value, label, hint]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      onClick={() => setCreateForm({ ...createForm, teamFormation: value })}
+                      className={`p-3 rounded-xl border text-left cursor-pointer ${createForm.teamFormation === value ? 'bg-blue-600 border-blue-600 text-white' : 'bg-white border-slate-200 text-slate-700'}`}
+                    >
+                      <span className="block text-xs font-bold">{label}</span>
+                      <span className={`block text-[11px] mt-0.5 ${createForm.teamFormation === value ? 'text-blue-100' : 'text-slate-500'}`}>{hint}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 mb-1">Min Team Size</label>
+                    <input type="number" min="1" value={createForm.minTeamSize} onChange={(e) => setCreateForm({ ...createForm, minTeamSize: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 mb-1">Max Team Size</label>
+                    <input type="number" min="1" value={createForm.maxTeamSize} onChange={(e) => setCreateForm({ ...createForm, maxTeamSize: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 mb-1">Completion Time (hours)</label>
+                    <input type="number" min="0" max="240" value={createForm.durationHours} onChange={(e) => setCreateForm({ ...createForm, durationHours: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-700 mb-1">+ Minutes</label>
+                    <input type="number" min="0" max="59" value={createForm.durationMins} onChange={(e) => setCreateForm({ ...createForm, durationMins: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-mono" />
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-500">The countdown starts only when you press Start in “Sprint Controls”.</p>
+              </div>
+
               {/* Hackathon Logo Input (URL, Google Drive, or File Upload) */}
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -1408,9 +1510,10 @@ export const AdminHackathonsManagement = () => {
                 </button>
                 <button
                   type="submit"
-                  className="btn-primary text-xs px-5 py-2 rounded-xl font-bold cursor-pointer"
+                  disabled={creating}
+                  className="btn-primary text-xs px-5 py-2 rounded-xl font-bold cursor-pointer disabled:opacity-60"
                 >
-                  Create &amp; Proceed to Next Steps
+                  {creating ? 'Creating…' : 'Create & Proceed to Next Steps'}
                 </button>
               </div>
             </form>
@@ -1462,6 +1565,16 @@ export const AdminHackathonsManagement = () => {
                   placeholder="Short briefing for teams choosing their topic..."
                   value={statementForm.summary}
                   onChange={(e) => setStatementForm({ ...statementForm, summary: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Clues (one per line, shown to teams while choosing)</label>
+                <textarea
+                  rows={3}
+                  value={statementForm.clues}
+                  onChange={(e) => setStatementForm({ ...statementForm, clues: e.target.value })}
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
                 />
               </div>

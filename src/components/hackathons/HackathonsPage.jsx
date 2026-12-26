@@ -14,7 +14,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { HackathonEmptyStateCard } from './HackathonEmptyStateCard';
 import { HackathonDetailsModal } from './HackathonDetailsModal';
 import { HackathonRegistrationModal } from './HackathonRegistrationModal';
-import { HackathonTeamWorkspaceModal } from './HackathonTeamWorkspaceModal';
+import { HackathonWorkspace } from './HackathonWorkspace';
 import { HackathonHelpProcess } from './HackathonHelpProcess';
 import nexarvaBanner from '../../assets/nexarva-banner.jpg';
 
@@ -184,7 +184,7 @@ export const HackathonsPage = ({ onOpenRequirement, onOpenConsultation }) => {
               className="px-5 py-2.5 rounded-2xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-2 shadow-lg backdrop-blur-md cursor-pointer transition-all"
             >
               <Key className="w-3.5 h-3.5 text-amber-400" />
-              <span>Participant Squad Login</span>
+              <span>Participant Login</span>
             </button>
           </div>
 
@@ -521,7 +521,7 @@ export const HackathonsPage = ({ onOpenRequirement, onOpenConsultation }) => {
             showToast(`Squad registered! Team ID: ${teamCreds.id} saved.`);
           }}
           onOpenWorkspace={(teamCreds) => {
-            setWorkspaceInitialTeam(teamCreds);
+            setWorkspaceInitialTeam(teamCreds?.id && teamCreds?.password ? { id: teamCreds.id, password: teamCreds.password } : null);
             setIsWorkspaceOpen(true);
           }}
         />
@@ -529,9 +529,8 @@ export const HackathonsPage = ({ onOpenRequirement, onOpenConsultation }) => {
 
       {/* 3. Squad Workspace & Participant Submission Portal */}
       {isWorkspaceOpen && (
-        <HackathonTeamWorkspaceModal
-          isOpen={isWorkspaceOpen}
-          initialTeam={workspaceInitialTeam}
+        <HackathonWorkspace
+          initialCredentials={workspaceInitialTeam}
           onClose={() => {
             setIsWorkspaceOpen(false);
             setWorkspaceInitialTeam(null);
