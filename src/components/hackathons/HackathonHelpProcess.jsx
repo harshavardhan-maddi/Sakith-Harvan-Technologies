@@ -23,7 +23,7 @@ const COMMON = [
 const Step = ({ n, icon: Icon, title, text }) => (
   <li className="flex gap-4">
     <div className="flex flex-col items-center">
-      <span className="w-9 h-9 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center shrink-0">{n}</span>
+      <span className="w-9 h-9 rounded-full hk-navy text-white text-sm font-bold flex items-center justify-center shrink-0">{n}</span>
     </div>
     <div className="pb-5">
       <p className="text-sm font-bold text-slate-900 flex items-center gap-2"><Icon className="w-4 h-4 text-blue-700" /> {title}</p>

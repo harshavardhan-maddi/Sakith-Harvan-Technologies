@@ -74,7 +74,7 @@ export const AdminHackathonTimer = ({ hackathon }) => {
   const btn = 'px-4 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
 
   return (
-    <div className="rounded-2xl bg-slate-900 text-white p-5 sm:p-6 space-y-5">
+    <div className="rounded-2xl hk-navy text-white p-5 sm:p-6 space-y-5">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-2">
@@ -103,7 +103,7 @@ export const AdminHackathonTimer = ({ hackathon }) => {
             </>
           )}
           {t.status === 'running' && (
-            <button type="button" disabled={!!busy} onClick={end} className={`${btn} bg-red-600 hover:bg-red-500 text-white`}><Square className="w-3.5 h-3.5" /> End now</button>
+            <button type="button" disabled={!!busy} onClick={end} className={`${btn} hk-danger`}><Square className="w-3.5 h-3.5" /> End now</button>
           )}
           {t.status !== 'not_started' && (
             <button type="button" disabled={!!busy} onClick={reset} className={`${btn} bg-white/10 hover:bg-white/20`}><RotateCcw className="w-3.5 h-3.5" /> Reset</button>

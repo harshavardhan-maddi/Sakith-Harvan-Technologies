@@ -275,7 +275,7 @@ export const HackathonRegistrationModal = ({ isOpen, onClose, hackathon, onRegis
   return (
     <div className="sheet-overlay z-[110]" role="dialog" aria-modal="true" aria-labelledby="hk-reg-title">
       <div className="sheet-panel bg-white">
-        <header className="sticky top-0 z-10 bg-slate-900">
+        <header className="sticky top-0 z-10 hk-navy">
           <div className="max-w-3xl mx-auto px-5 sm:px-8 py-4 flex items-center justify-between gap-3">
             <div className="min-w-0 flex items-center gap-3">
               <span className="w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center shrink-0">

@@ -42,7 +42,7 @@ export const HackathonDetailsModal = ({ isOpen, onClose, hackathon, registeredCo
 
   return (
     <div className="fixed inset-0 z-[100] bg-slate-50 text-slate-900 flex flex-col overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="hk-details-title">
-      <header className="sticky top-0 z-20 bg-slate-900 border-b border-slate-800">
+      <header className="sticky top-0 z-20 hk-navy border-b border-slate-800">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <p className="text-sm font-bold text-white truncate">{hackathon.title}</p>
           <div className="flex items-center gap-2 shrink-0">
@@ -56,7 +56,7 @@ export const HackathonDetailsModal = ({ isOpen, onClose, hackathon, registeredCo
         </div>
       </header>
 
-      <section className="bg-slate-900 text-white">
+      <section className="hk-navy text-white">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-0 space-y-5">
           <div className="flex items-start gap-4">
             {hackathon.logoUrl ? (
@@ -121,7 +121,7 @@ export const HackathonDetailsModal = ({ isOpen, onClose, hackathon, registeredCo
               {statements.map((ps) => (
                 <article key={ps.id} className="p-6 sm:p-8 rounded-2xl bg-white border border-slate-200 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-bold bg-slate-900 text-white px-2.5 py-1 rounded-md">{ps.id}</span>
+                    <span className="font-mono text-xs font-bold hk-navy text-white px-2.5 py-1 rounded-md">{ps.id}</span>
                     {ps.track && <span className="text-xs font-semibold text-slate-700">{ps.track}</span>}
                   </div>
                   <h3 className="text-lg sm:text-xl font-bold text-slate-900">{ps.title}</h3>

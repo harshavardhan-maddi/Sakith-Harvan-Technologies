@@ -426,11 +426,11 @@ export const AdminHackathonsManagement = () => {
       )}
 
       {/* Top Banner & Quick Controls */}
-      <div className="p-6 rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-blue-950 text-white border border-white/10 shadow-lg">
+      <div className="hk-navy p-6 rounded-2xl text-white border border-white/10 shadow-lg">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
+              <span className="w-2.5 h-2.5 rounded-full bg-blue-400" />
               <span className="text-xs font-mono font-bold text-cyan-300 uppercase tracking-wider">
                 Enterprise Hackathons Command Engine
               </span>
@@ -665,7 +665,7 @@ export const AdminHackathonsManagement = () => {
                     text: 'Hidden from participants until you release them. Once released, teams see them live and lock one.',
                     onLabel: 'Released · click to hide',
                     offLabel: 'Hidden · click to release',
-                    onCls: 'bg-emerald-600 hover:bg-emerald-700 text-white',
+                    onCls: 'hk-success',
                     ring: 'border-emerald-300'
                   },
                   {
@@ -675,7 +675,7 @@ export const AdminHackathonsManagement = () => {
                     text: 'Submissions open while the hackathon countdown runs. Close them manually here at any time.',
                     onLabel: 'Closed · click to reopen',
                     offLabel: 'Accepting · click to close',
-                    onCls: 'bg-red-600 hover:bg-red-700 text-white',
+                    onCls: 'hk-danger',
                     ring: 'border-red-300'
                   }
                 ].map((sw) => (

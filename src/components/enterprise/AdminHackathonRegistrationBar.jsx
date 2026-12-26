@@ -28,7 +28,7 @@ const QrSheet = ({ hackathon, onClose }) => {
   return (
     <div className="sheet-overlay z-[130]" role="dialog" aria-modal="true" aria-labelledby="hk-qr-title">
       <div className="sheet-panel bg-white">
-        <header className="sticky top-0 bg-slate-900 px-5 py-4 flex items-center justify-between gap-3">
+        <header className="sticky top-0 hk-navy px-5 py-4 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <h2 id="hk-qr-title" className="text-base font-extrabold text-white">Registration QR</h2>
             <p className="text-xs text-slate-300 truncate">{hackathon.title}</p>
@@ -100,7 +100,7 @@ export const AdminHackathonRegistrationBar = ({ hackathon }) => {
   return (
     <div className="p-4 rounded-2xl bg-white border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div className="flex items-center gap-3">
-        <span className={`w-2.5 h-2.5 rounded-full ${open ? 'bg-emerald-500' : 'bg-red-500'}`} aria-hidden="true" />
+        <span className={`w-2.5 h-2.5 rounded-full ${open ? 'bg-emerald-500' : 'hk-danger-bar'}`} aria-hidden="true" />
         <div>
           <p className="text-sm font-bold text-slate-900">Registrations {open ? 'open' : 'closed'}</p>
           <p className="text-xs text-slate-600">
@@ -110,7 +110,7 @@ export const AdminHackathonRegistrationBar = ({ hackathon }) => {
       </div>
       <div className="flex flex-wrap gap-2">
         {isAdminFormed(hackathon) && (
-          <button type="button" onClick={() => setShowQr(true)} className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
+          <button type="button" onClick={() => setShowQr(true)} className="px-4 py-2 rounded-xl hk-navy hk-navy-btn text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer">
             <QrCode className="w-4 h-4" /> Show QR
           </button>
         )}

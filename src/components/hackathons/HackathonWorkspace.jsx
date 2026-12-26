@@ -101,7 +101,7 @@ const TimerBanner = ({ hackathon, now }) => {
   const endLabel = (t.endsAt ? new Date(t.endsAt) : plannedEnd)?.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
 
   return (
-    <section className="rounded-2xl bg-slate-900 text-white p-6 sm:p-8 text-center space-y-4 shadow-sm">
+    <section className="rounded-2xl hk-navy text-white p-6 sm:p-8 text-center space-y-4 shadow-sm">
       <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-300 flex items-center justify-center gap-2">
         <Timer className="w-4 h-4 text-blue-400" />
         {t.status === 'not_started' ? 'Hackathon not started yet' : t.status === 'running' ? 'Time remaining to submit' : 'Time is up'}
@@ -115,7 +115,7 @@ const TimerBanner = ({ hackathon, now }) => {
       )}
       {t.status !== 'not_started' && (
         <div className="h-1.5 rounded-full bg-white/15 overflow-hidden max-w-xl mx-auto">
-          <div className={`h-full transition-all ${urgent ? 'bg-red-500' : 'bg-blue-500'}`} style={{ width: `${progress}%` }} />
+          <div className={`h-full transition-all ${urgent ? 'hk-danger-bar' : 'bg-blue-500'}`} style={{ width: `${progress}%` }} />
         </div>
       )}
       {endLabel && <p className="text-xs text-slate-300">Submission deadline: <strong className="text-white">{endLabel}</strong></p>}
@@ -482,7 +482,7 @@ export const HackathonWorkspace = ({ onClose, initialCredentials }) => {
 
   return (
     <div className="fixed inset-0 z-[120] bg-slate-100 text-slate-900 overflow-y-auto">
-      <header className="sticky top-0 z-10 bg-slate-900 border-b border-slate-800">
+      <header className="sticky top-0 z-10 hk-navy border-b border-slate-800">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-wider text-blue-300">Squad Workspace</p>

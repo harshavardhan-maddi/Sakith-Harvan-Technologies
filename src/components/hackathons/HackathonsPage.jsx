@@ -119,7 +119,7 @@ export const HackathonsPage = ({ onOpenRequirement }) => {
   return (
     <div className="pt-20 pb-20 bg-slate-50 text-slate-900 min-h-screen w-full max-w-full overflow-x-hidden">
       {/* Hero */}
-      <section className="bg-slate-900 text-white border-b border-slate-800">
+      <section className="hk-navy text-white border-b border-slate-800">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10 sm:py-12 text-center space-y-5">
           <p className="text-xs sm:text-sm font-semibold uppercase tracking-[0.2em] text-slate-300">Sakith Harvan Technologies presents</p>
           <img
@@ -195,7 +195,7 @@ export const HackathonsPage = ({ onOpenRequirement }) => {
                               <img src={h.logoUrl} alt="" className="w-full h-full object-contain" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
                             </div>
                           ) : (
-                            <div className="w-14 h-14 rounded-xl bg-slate-900 flex items-center justify-center shrink-0">
+                            <div className="w-14 h-14 rounded-xl hk-navy flex items-center justify-center shrink-0">
                               <Trophy className="w-6 h-6 text-white" />
                             </div>
                           )}

@@ -946,3 +946,29 @@ main section:not(#hero) {
   .success-tick-ring, .success-tick-check { animation: none; stroke-dashoffset: 0; }
   .success-tick-pulse, .success-tick-pop { animation: none; }
 }
+
+/* ---- Scoped navy surfaces (hackathon headers, countdowns) ----
+   The global light-theme overrides above force .bg-slate-900 to white and .text-white to dark.
+   These classes keep intentionally dark surfaces dark with readable light text. */
+.hk-navy.hk-navy {
+  background-color: #0F172A !important;
+  color: #FFFFFF;
+}
+.hk-navy-btn.hk-navy:hover { background-color: #1E293B !important; }
+.hk-navy .text-white, .hk-navy.text-white { color: #FFFFFF !important; }
+.hk-navy .text-slate-200, .hk-navy.text-slate-200 { color: #E2E8F0 !important; }
+.hk-navy .text-slate-300, .hk-navy.text-slate-300 { color: #CBD5E1 !important; }
+.hk-navy .text-slate-400 { color: #94A3B8 !important; }
+.hk-navy .text-red-400 { color: #F87171 !important; }
+.hk-navy .border-white\/10, .hk-navy.border-white\/10 { border-color: rgba(255, 255, 255, 0.1) !important; }
+.hk-navy .border-white\/15 { border-color: rgba(255, 255, 255, 0.15) !important; }
+.hk-navy .border-slate-800, .hk-navy.border-slate-800 { border-color: #1E293B !important; }
+.hk-navy .bg-white .text-slate-900 { color: #0F172A !important; }
+
+/* Real red for destructive actions (the theme maps .bg-red-600 to blue). */
+.hk-danger.hk-danger { background-color: #DC2626 !important; color: #FFFFFF !important; }
+.hk-danger.hk-danger:hover { background-color: #B91C1C !important; }
+.hk-danger-bar.hk-danger-bar { background-color: #EF4444 !important; }
+.hk-success.hk-success { background-color: #059669 !important; color: #FFFFFF !important; }
+.hk-success.hk-success:hover { background-color: #047857 !important; }
+.hk-navy .text-cyan-300 { color: #93C5FD !important; }

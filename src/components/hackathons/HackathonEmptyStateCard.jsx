@@ -15,7 +15,7 @@ export const HackathonEmptyStateCard = ({ onViewPastEvents, onExploreRoadmaps })
     </div>
     <div className="flex flex-col sm:flex-row justify-center gap-3">
       {onViewPastEvents && (
-        <button type="button" onClick={onViewPastEvents} className="px-5 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer">
+        <button type="button" onClick={onViewPastEvents} className="px-5 py-3 rounded-xl hk-navy hk-navy-btn text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer">
           <Trophy className="w-4 h-4" /> Past events
         </button>
       )}
