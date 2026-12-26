@@ -315,32 +315,30 @@ const liveEntries = () => {
   const courses = safe(getStoredCOCCourses);
   entries.push({
     title: 'Course of Career programs',
-    keywords: 'course courses coc career program programs training learn trial enroll fee fees price pricing',
+    keywords: 'course courses coc career program programs training learn enroll interested join',
     body: courses.map((c) => `${c.title} ${c.shortTitle} ${c.category} ${c.description}`).join(' '),
     answer: courses.length
       ? `Course of Career programs:\n${courses
-          .map((c) => `• ${c.shortTitle || c.title} — ${fmtINR(c.price)}${c.originalPrice ? ` (was ${fmtINR(c.originalPrice)})` : ''}, ${c.duration}`)
-          .join('\n')}\n\nEvery program starts with a free ${courses[0]?.trialDays || 3}-day trial.`
+          .map((c) => `• ${c.shortTitle || c.title} — ${c.duration}`)
+          .join('\n')}\n\nFill the interest form on any course and our team will call you with the details.`
       : 'Course of Career programs are being updated. Please contact us for details.',
     steps: [
       'Open the "Course of Career" tab.',
-      'Take the 2-minute career diagnostic (optional) to get a recommendation.',
-      'Pick a program under "Available Programs" and start the free trial.',
-      'Complete enrollment payment to unlock full access.',
+      'Answer the 10 career questions to get your personal career path.',
+      'Pick a recommended course and tap "I\'m interested".',
+      'Fill the short form — our team will call you.',
     ],
     tab: 'coc',
   });
   courses.forEach((c) =>
     entries.push({
       title: c.title,
-      keywords: `${c.title} ${c.shortTitle || ''} ${c.code || ''} ${c.category || ''} course fee price`,
+      keywords: `${c.title} ${c.shortTitle || ''} ${c.code || ''} ${c.category || ''} course`,
       body: `${c.description} ${flatten(c.modules)} ${flatten(c.projects)} ${flatten(c.targetRoles)}`,
-      answer: `${c.title}\n${c.description}\n\nFee: ${fmtINR(c.price)}${c.originalPrice ? ` (was ${fmtINR(c.originalPrice)})` : ''}\nDuration: ${c.duration}${
-        c.hoursPerWeek ? ` · ${c.hoursPerWeek}/week` : ''
-      }${c.trialDays ? `\nFree trial: ${c.trialDays} days` : ''}${
+      answer: `${c.title}\n\nDuration: ${c.duration}${c.hoursPerWeek ? ` · ${c.hoursPerWeek}/week` : ''}${
         c.modules?.length ? `\n\nModules:\n${c.modules.map((m) => `• ${m.title}`).join('\n')}` : ''
       }`,
-      steps: ['Open the "Course of Career" tab.', `Select "${c.shortTitle || c.title}".`, 'Start the free trial, then complete enrollment.'],
+      steps: ['Open the "Course of Career" tab.', `Find "${c.shortTitle || c.title}" and tap "I'm interested".`, 'Fill the form — our team will call you.'],
       tab: 'coc',
     })
   );
@@ -443,12 +441,12 @@ const SCREEN_GUIDES = {
     ],
   },
   coc: {
-    summary: "You're on the Course of Career page — career programs for college students with a free trial.",
+    summary: "You're on the Course of Career page — career programs that run alongside college.",
     steps: [
-      'Take the interactive 2-minute career diagnostic to get a recommended path.',
-      'Browse "Available Programs" to compare fees, duration and modules.',
-      'Start the free trial on the program you like.',
-      'Complete enrollment payment to unlock the full program.',
+      'Answer the 10 career questions to get your personal career path.',
+      'See the courses recommended for your path.',
+      'Tap "I\'m interested" and fill the short form.',
+      'Our team will call you with the next steps.',
     ],
   },
   hackathons: {

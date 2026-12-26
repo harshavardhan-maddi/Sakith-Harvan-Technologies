@@ -1,6 +1,7 @@
 // Course of Career (COC) Store & State Management
-// By Sakith Harvan Technologies - "From Your College Journey to a Brighter Career"
-// Runs alongside college with flexible year progression, admin pricing, and 3-day trial access.
+// Courses run alongside college. Students fill an interest form; the team calls them back.
+
+import { supabase } from './supabaseClient';
 
 export const INITIAL_COC_COURSES = [
   {
@@ -461,4 +462,80 @@ export const completeEnrollmentPayment = (enrollmentId, paymentDetails) => {
   });
   saveStoredEnrollments(updated);
   return updated.find(i => i.id === enrollmentId);
+};
+
+
+/* ------------------------------------------------------------------ */
+/* INTEREST FORMS (stored in the coc_enrollments table)                */
+/* ------------------------------------------------------------------ */
+export const INTEREST_STATUSES = ['New', 'Called', 'Joined', 'Not interested'];
+
+export const isValidInterestEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test((v || '').trim());
+export const normalizeInterestMobile = (v) => (v || '').replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '');
+export const isValidInterestMobile = (v) => /^[6-9]\d{9}$/.test(normalizeInterestMobile(v));
+
+const rowToInterest = (r) => {
+  const d = r.payment_details || {};
+  return {
+    id: r.id,
+    name: r.student_name || '',
+    email: r.student_email || '',
+    mobile: d.mobile || r.student_id || '',
+    courseId: r.course_id || '',
+    courseTitle: d.courseTitle || '',
+    college: d.college || '',
+    branch: d.branch || '',
+    year: d.year || '',
+    callTime: d.callTime || '',
+    message: d.message || '',
+    careerRole: d.careerRole || '',
+    status: r.status || 'New',
+    createdAt: r.created_at
+  };
+};
+
+export const submitCourseInterest = async (form) => {
+  const mobile = normalizeInterestMobile(form.mobile);
+  const row = {
+    id: `COC-INT-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).slice(2, 5).toUpperCase()}`,
+    student_id: mobile,
+    student_name: form.name.trim(),
+    student_email: form.email.trim().toLowerCase(),
+    course_id: form.courseId || null,
+    status: 'New',
+    payment_details: {
+      kind: 'interest',
+      mobile,
+      courseTitle: form.courseTitle || '',
+      college: form.college.trim(),
+      branch: (form.branch || '').trim(),
+      year: form.year || '',
+      callTime: form.callTime || '',
+      message: (form.message || '').trim(),
+      careerRole: form.careerRole || ''
+    },
+    created_at: new Date().toISOString()
+  };
+  const { error } = await supabase.from('coc_enrollments').insert([row]);
+  if (error) {
+    console.warn('Interest form save error:', error.message);
+    throw new Error('Could not send your details. Please check your internet connection and try again.');
+  }
+  return rowToInterest(row);
+};
+
+export const fetchCourseInterests = async () => {
+  const { data, error } = await supabase.from('coc_enrollments').select('*').order('created_at', { ascending: false });
+  if (error) throw new Error('Could not load interest forms. Please try again.');
+  return (data || []).map(rowToInterest);
+};
+
+export const updateCourseInterestStatus = async (id, status) => {
+  const { error } = await supabase.from('coc_enrollments').update({ status }).eq('id', id);
+  if (error) throw new Error('Could not update the status. Please try again.');
+};
+
+export const deleteCourseInterest = async (id) => {
+  const { error } = await supabase.from('coc_enrollments').delete().eq('id', id);
+  if (error) throw new Error('Could not delete. Please try again.');
 };

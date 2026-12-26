@@ -1724,7 +1724,7 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
                         <span>Course of Career</span>
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-cyan-100 text-cyan-800 text-[10px] font-bold">
-                        Pricing
+                        Leads
                       </span>
                     </button>
 
@@ -1828,7 +1828,7 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
                   >
                     <option value="overview">Dashboard Overview</option>
                     <option value="internships">Internships Module (Admin)</option>
-                    <option value="coc_courses">Course of Career (Pricing)</option>
+                    <option value="coc_courses">Course of Career (Interested students)</option>
                     <option value="hackathons">Hackathons Module (Sprints &amp; Winners)</option>
                     <option value="workshop_sessions">Workshop Sessions (Registrations &amp; Payments)</option>
                     <option value="products">Products (About page)</option>
@@ -3767,7 +3767,7 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
                 </div>
               )}
 
-              {/* TAB 6: FOUNDER COC PRICING & ENROLLMENTS */}
+              {/* TAB 6: FOUNDER COURSE OF CAREER (interested students) */}
               {founderTab === 'coc_courses' && (
                 <div className="max-w-6xl mx-auto space-y-6 animate-in fade-in duration-200">
                   <AdminCOCManagement />
