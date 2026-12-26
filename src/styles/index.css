@@ -972,3 +972,18 @@ main section:not(#hero) {
 .hk-success.hk-success { background-color: #059669 !important; color: #FFFFFF !important; }
 .hk-success.hk-success:hover { background-color: #047857 !important; }
 .hk-navy .text-cyan-300 { color: #93C5FD !important; }
+
+/* About page: product cards rise when the pointer is on them */
+.product-card {
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 300ms ease, border-color 300ms ease;
+}
+.product-card:hover,
+.product-card:focus-visible {
+  transform: translateY(-8px);
+  box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.22);
+  border-color: #93C5FD;
+}
+@media (prefers-reduced-motion: reduce) {
+  .product-card, .product-card img { transition: none !important; }
+  .product-card:hover, .product-card:focus-visible { transform: none; }
+}

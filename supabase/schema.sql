@@ -200,3 +200,7 @@ alter table public.workshop_registrations
   add column if not exists receiver_name text,
   add column if not exists receiver_number text,
   add column if not exists added_by_admin boolean default false;
+
+-- ===================================================================
+-- PRODUCTS MODULE (About page: "Introducing our products") — see supabase/products.sql
+-- ===================================================================

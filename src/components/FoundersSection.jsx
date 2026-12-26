@@ -1,6 +1,7 @@
 import React from 'react';
 import { Phone, Mail, ExternalLink, ShieldCheck, Target, Eye, Building2, Award, Sparkles, CheckCircle2 } from 'lucide-react';
 import { COMPANY_DETAILS } from '../data/defaultData';
+import { ProductsShowcase } from './ProductsShowcase';
 import maddiImg from '../assets/maddi_harshavardhan.png';
 import saikrishnaImg from '../assets/thoka_sai_krishna.jpeg';
 
@@ -196,6 +197,9 @@ export const FoundersSection = ({ onOpenConsultation, onOpenRequirement }) => {
           </div>
         </div>
 
+
+        {/* Introducing our products (managed by admin in the Products module) */}
+        <ProductsShowcase />
 
         {/* Commitment Statement */}
         <div className="max-w-3xl mx-auto text-center space-y-4 pt-2">

@@ -5,7 +5,7 @@ import {
   LayoutDashboard, BarChart3, TrendingUp, Key, LogOut, ExternalLink, ArrowRight,
   Filter, ChevronRight, Clock, Users, Award, Building, Mail, Phone, Eye, Calculator,
   Briefcase, GraduationCap, Link as LinkIcon, Check, Crown, AlertCircle, CheckSquare,
-  KeyRound, ShieldCheck, Trophy
+  KeyRound, ShieldCheck, Trophy, Package
 } from 'lucide-react';
 import { 
   INITIAL_WORKSHOPS, 
@@ -57,6 +57,7 @@ import { AdminInternshipsManagement } from './enterprise/AdminInternshipsManagem
 import { AdminCOCManagement } from './enterprise/AdminCOCManagement';
 import { AdminHackathonsManagement } from './enterprise/AdminHackathonsManagement';
 import { AdminWorkshopSessionsManagement } from './enterprise/AdminWorkshopSessionsManagement';
+import { AdminProductsManagement } from './enterprise/AdminProductsManagement';
 import { confirmAction, notify } from '../lib/uiDialogs';
 
 export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenInternLogin }) => {
@@ -1762,6 +1763,23 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
                     </button>
 
                     <button
+                      onClick={() => setActiveTab('products')}
+                      className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-between transition-all cursor-pointer ${
+                        activeTab === 'products'
+                          ? 'bg-blue-600 text-white shadow-sm font-bold'
+                          : 'text-slate-600 hover:text-blue-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <Package className="w-4 h-4 text-indigo-600" />
+                        <span>Products</span>
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold">
+                        About
+                      </span>
+                    </button>
+
+                    <button
                       onClick={() => setActiveTab('workshops')}
                       className={`w-full px-3.5 py-2.5 rounded-xl text-xs font-semibold flex items-center gap-3 transition-all cursor-pointer ${
                         activeTab === 'workshops'
@@ -1813,6 +1831,7 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
                     <option value="coc_courses">Course of Career (Pricing)</option>
                     <option value="hackathons">Hackathons Module (Sprints &amp; Winners)</option>
                     <option value="workshop_sessions">Workshop Sessions (Registrations &amp; Payments)</option>
+                    <option value="products">Products (About page)</option>
                     <option value="attendance">Staff Attendance (9 AM Rules)</option>
                     <option value="leaves">Staff Leave Approvals</option>
                     <option value="daily_status_help">Daily Status &amp; Help Desk</option>
@@ -3468,6 +3487,13 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
                       <AdminWorkshopSessionsManagement />
                     </div>
                   )}
+
+                  {/* TAB: PRODUCTS (About page showcase) */}
+                  {activeTab === 'products' && (
+                    <div className="space-y-6 animate-in fade-in duration-300">
+                      <AdminProductsManagement />
+                    </div>
+                  )}
                 </div>
               </main>
             </div>
@@ -3549,6 +3575,7 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
                   { id: 'coc_courses', label: `🎓 Course of Career` },
                   { id: 'hackathons', label: `🏆 Hackathons & Sprints` },
                   { id: 'workshop_sessions', label: `📚 Workshop Sessions` },
+                  { id: 'products', label: `📦 Products` },
                   { id: 'all_tasks', label: `📊 Work Tracker & Deliverables (${assignedTasks.length})` },
                   { id: 'quotation_maker', label: `🧮 Quotation Maker` },
                   { id: 'my_tasks', label: `📝 My Directives (${memberTasks.length})` }
@@ -3758,6 +3785,13 @@ export const AdminPortalModal = ({ isOpen, onClose, onOpenEmpLogin, onOpenIntern
               {founderTab === 'workshop_sessions' && (
                 <div className="max-w-6xl mx-auto space-y-6 animate-in fade-in duration-200">
                   <AdminWorkshopSessionsManagement />
+                </div>
+              )}
+
+              {/* TAB 9: FOUNDER PRODUCTS (About page showcase) */}
+              {founderTab === 'products' && (
+                <div className="max-w-6xl mx-auto space-y-6 animate-in fade-in duration-200">
+                  <AdminProductsManagement />
                 </div>
               )}
             </div>
