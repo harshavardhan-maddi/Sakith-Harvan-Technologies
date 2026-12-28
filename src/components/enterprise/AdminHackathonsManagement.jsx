@@ -20,6 +20,8 @@ import {
 } from '../../lib/hackathonStore';
 import { TEAM_FORMATION, isAdminFormed, memberRole } from '../../lib/hackathonTeamsStore';
 import { AdminHackathonParticipants } from './AdminHackathonParticipants';
+import { AdminHackathonJudging, DifficultyBadge } from './AdminHackathonJudging';
+import { rankTeams, hasSubmission, MAX_SCORE } from '../../lib/hackathonJudging';
 import { AdminHackathonTimer } from './AdminHackathonTimer';
 import { AdminHackathonRegistrationBar } from './AdminHackathonRegistrationBar';
 import { supabase } from '../../lib/supabaseClient';
@@ -83,9 +85,6 @@ export const AdminHackathonsManagement = () => {
   });
 
   // Winner Announcement Selection State
-  const [winner1stTeamId, setWinner1stTeamId] = useState('');
-  const [winner2ndTeamId, setWinner2ndTeamId] = useState('');
-  const [winner3rdTeamId, setWinner3rdTeamId] = useState('');
   const [winner1stPrize, setWinner1stPrize] = useState('₹25,000 Cash + Direct PPO Fast-Track');
   const [winner2ndPrize, setWinner2ndPrize] = useState('₹15,000 Cash + Industrial Internship Voucher');
   const [winner3rdPrize, setWinner3rdPrize] = useState('₹10,000 Cash + Cloud Credits');
@@ -340,62 +339,50 @@ export const AdminHackathonsManagement = () => {
     );
   };
 
-  // 5. Announce Winners & Complete Hackathon
-  const handleAnnounceWinners = (e) => {
+  // 5. Winners come from the judging scores (ties: harder problem statement first)
+  const judgingRanking = currentHackathon ? rankTeams(currentHackathon, currentTeams.filter(hasSubmission)) : [];
+  const podium = judgingRanking.slice(0, 3);
+  const unscoredSubmissions = currentTeams.filter((t) => hasSubmission(t) && !Number.isFinite(t.evaluation?.total)).length;
+
+  const handleAnnounceWinners = async (e) => {
     e.preventDefault();
-    if (!winner1stTeamId) {
-      notify('Please select at least the 1st Place Winner team.');
+    if (podium.length === 0) {
+      notify('Score the submissions in "Judging & Scores" first. The top three totals become the winners.', { title: 'No scores yet' });
       return;
     }
+    if (unscoredSubmissions > 0 && !(await confirmAction(
+      `${unscoredSubmissions} submission${unscoredSubmissions > 1 ? 's are' : ' is'} not scored yet and will not be considered. Publish the winners anyway?`,
+      { title: 'Some submissions not scored', confirmLabel: 'Publish anyway' }
+    ))) return;
 
-    const t1 = currentTeams.find(t => t.id === winner1stTeamId);
-    const t2 = currentTeams.find(t => t.id === winner2ndTeamId);
-    const t3 = currentTeams.find(t => t.id === winner3rdTeamId);
-
-    const winnersPayload = {
-      first: t1 ? {
-        place: '1st Place Winner',
-        badge: '🏆 Champion',
-        teamId: t1.id,
-        teamName: t1.teamName,
-        teamLeader: t1.members?.[0]?.name || 'Leader',
-        college: t1.members?.[0]?.college || '-',
-        problemStatementId: t1.problemStatementId || 'General',
-        problemStatementTitle: t1.problemStatementTitle || 'Open Innovation Track',
-        deployedUrl: t1.submission?.liveUrl || '',
-        githubUrl: t1.submission?.githubUrl || '',
-        prize: winner1stPrize,
-        remarks: t1.submission?.workingNotes || 'Outstanding technical execution'
-      } : null,
-      second: t2 ? {
-        place: '2nd Place (1st Runner Up)',
-        badge: '🥈 Runner Up',
-        teamId: t2.id,
-        teamName: t2.teamName,
-        teamLeader: t2.members?.[0]?.name || 'Leader',
-        college: t2.members?.[0]?.college || '-',
-        problemStatementId: t2.problemStatementId || 'General',
-        problemStatementTitle: t2.problemStatementTitle || 'Open Innovation Track',
-        deployedUrl: t2.submission?.liveUrl || '',
-        githubUrl: t2.submission?.githubUrl || '',
-        prize: winner2ndPrize,
-        remarks: t2.submission?.workingNotes || 'High performance architecture'
-      } : null,
-      third: t3 ? {
-        place: '3rd Place (2nd Runner Up)',
-        badge: '🥉 2nd Runner Up',
-        teamId: t3.id,
-        teamName: t3.teamName,
-        teamLeader: t3.members?.[0]?.name || 'Leader',
-        college: t3.members?.[0]?.college || '-',
-        problemStatementId: t3.problemStatementId || 'General',
-        problemStatementTitle: t3.problemStatementTitle || 'Open Innovation Track',
-        deployedUrl: t3.submission?.liveUrl || '',
-        githubUrl: t3.submission?.githubUrl || '',
-        prize: winner3rdPrize,
-        remarks: t3.submission?.workingNotes || 'Innovative implementation'
-      } : null
-    };
+    const PLACES = [
+      ['first', '1st Place Winner', '🏆 Champion', winner1stPrize],
+      ['second', '2nd Place (1st Runner Up)', '🥈 Runner Up', winner2ndPrize],
+      ['third', '3rd Place (2nd Runner Up)', '🥉 2nd Runner Up', winner3rdPrize]
+    ];
+    const winnersPayload = {};
+    PLACES.forEach(([key, place, badge, prize], i) => {
+      const row = podium[i];
+      if (!row) { winnersPayload[key] = null; return; }
+      const t = row.team;
+      winnersPayload[key] = {
+        place,
+        badge,
+        teamId: t.id,
+        teamName: t.teamName,
+        teamLeader: t.members?.[0]?.name || 'Leader',
+        college: t.members?.[0]?.college || '-',
+        problemStatementId: t.problemStatementId || 'General',
+        problemStatementTitle: t.problemStatementTitle || 'Open Innovation Track',
+        deployedUrl: t.submission?.liveUrl || '',
+        githubUrl: t.submission?.githubUrl || '',
+        prize,
+        score: row.total,
+        difficulty: row.difficulty.level,
+        tieNote: row.tieNote || '',
+        remarks: t.evaluation?.remarks || ''
+      };
+    });
 
     const updatedHackathons = hackathons.map(h => {
       if (h.id === currentHackathon.id) {
@@ -411,7 +398,7 @@ export const AdminHackathonsManagement = () => {
 
     saveStoredHackathons(updatedHackathons);
     setHackathons(updatedHackathons);
-    triggerToast(`Grand finale winners announced! "${currentHackathon.title}" is now marked as Completed.`);
+    triggerToast(`Winners published. "${currentHackathon.title}" is now marked as Completed.`);
   };
 
   return (
@@ -547,12 +534,20 @@ export const AdminHackathonsManagement = () => {
                   </span>
                 </button>
                 <button
+                  onClick={() => setActiveStepTab('judging')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    activeStepTab === 'judging' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  4. Judging &amp; Scores
+                </button>
+                <button
                   onClick={() => setActiveStepTab('winners')}
                   className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                     activeStepTab === 'winners' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  4. Grand Finale &amp; Winners
+                  5. Winners
                 </button>
               </div>
 
@@ -643,6 +638,10 @@ export const AdminHackathonsManagement = () => {
                 </div>
               )}
             </div>
+          )}
+
+          {activeStepTab === 'judging' && (
+            <AdminHackathonJudging hackathon={currentHackathon} teams={currentTeams} />
           )}
 
           {activeStepTab === 'participants' && isAdminFormed(currentHackathon) && (
@@ -1023,7 +1022,7 @@ export const AdminHackathonsManagement = () => {
                   Announce Grand Finale Winners &amp; Hall of Fame
                 </h4>
                 <p className="text-xs text-slate-500">
-                  Select the 1st, 2nd, and 3rd place winning teams from the registered squads. Their chosen problem statement and project links will be automatically extracted and published.
+                  1st, 2nd and 3rd place are the three highest totals from Judging &amp; Scores. Equal totals are placed by the harder problem statement.
                 </p>
               </div>
 
@@ -1050,6 +1049,7 @@ export const AdminHackathonsManagement = () => {
                         <h6 className="text-sm font-extrabold text-white">Team {currentHackathon.winners.first.teamName}</h6>
                         <p className="text-xs text-slate-300">Statement: {currentHackathon.winners.first.problemStatementTitle}</p>
                         <p className="text-xs text-cyan-300 font-bold">{currentHackathon.winners.first.prize}</p>
+                        {Number.isFinite(currentHackathon.winners.first.score) && <p className="text-xs text-slate-300">Score: <strong className="text-white">{currentHackathon.winners.first.score} / 100</strong>{currentHackathon.winners.first.tieNote ? ` · ${currentHackathon.winners.first.tieNote}` : ''}</p>}
                       </div>
                     )}
 
@@ -1060,6 +1060,7 @@ export const AdminHackathonsManagement = () => {
                         <h6 className="text-sm font-extrabold text-white">Team {currentHackathon.winners.second.teamName}</h6>
                         <p className="text-xs text-slate-300">Statement: {currentHackathon.winners.second.problemStatementTitle}</p>
                         <p className="text-xs text-cyan-300 font-bold">{currentHackathon.winners.second.prize}</p>
+                        {Number.isFinite(currentHackathon.winners.second.score) && <p className="text-xs text-slate-300">Score: <strong className="text-white">{currentHackathon.winners.second.score} / 100</strong>{currentHackathon.winners.second.tieNote ? ` · ${currentHackathon.winners.second.tieNote}` : ''}</p>}
                       </div>
                     )}
 
@@ -1070,127 +1071,90 @@ export const AdminHackathonsManagement = () => {
                         <h6 className="text-sm font-extrabold text-white">Team {currentHackathon.winners.third.teamName}</h6>
                         <p className="text-xs text-slate-300">Statement: {currentHackathon.winners.third.problemStatementTitle}</p>
                         <p className="text-xs text-cyan-300 font-bold">{currentHackathon.winners.third.prize}</p>
+                        {Number.isFinite(currentHackathon.winners.third.score) && <p className="text-xs text-slate-300">Score: <strong className="text-white">{currentHackathon.winners.third.score} / 100</strong>{currentHackathon.winners.third.tieNote ? ` · ${currentHackathon.winners.third.tieNote}` : ''}</p>}
                       </div>
                     )}
                   </div>
                 </div>
               )}
 
-              {/* Form to Announce / Update Winners */}
+              {/* Places from the judging scores */}
               <form onSubmit={handleAnnounceWinners} className="p-6 rounded-2xl bg-white border border-slate-200 shadow-sm space-y-5">
-                <h5 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                  Select Winning Squads from Roster
-                </h5>
-
-                {/* 1st Place Selector */}
-                <div className="p-4 rounded-xl bg-amber-50/50 border border-amber-200/80 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
-                    <Trophy className="w-4 h-4 text-amber-600" />
-                    <span>1st Place Winner (Champion)</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">Select Squad *</label>
-                      <select
-                        value={winner1stTeamId}
-                        onChange={(e) => setWinner1stTeamId(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 focus:outline-none"
-                      >
-                        <option value="">-- Choose 1st Place Team --</option>
-                        {currentTeams.map(t => (
-                          <option key={t.id} value={t.id}>
-                            {t.teamName} ({t.id}) - Statement: {t.problemStatementId}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">Prize &amp; Offer</label>
-                      <input
-                        type="text"
-                        value={winner1stPrize}
-                        onChange={(e) => setWinner1stPrize(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
-                      />
-                    </div>
-                  </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h5 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+                    Places from the scores
+                  </h5>
+                  <button
+                    type="button"
+                    onClick={() => setActiveStepTab('judging')}
+                    className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
+                  >
+                    Open Judging &amp; Scores
+                  </button>
                 </div>
 
-                {/* 2nd Place Selector */}
-                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-bold text-slate-700">
-                    <Trophy className="w-4 h-4 text-slate-500" />
-                    <span>2nd Place Winner (1st Runner Up)</span>
+                {podium.length === 0 ? (
+                  <p className="text-sm text-slate-600">
+                    No team is scored yet. Give each submission its points out of {MAX_SCORE} in Judging &amp; Scores; the top three totals appear here.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {[
+                      ['1st Place (Champion)', winner1stPrize, setWinner1stPrize, 'bg-amber-50/60 border-amber-200'],
+                      ['2nd Place (1st Runner Up)', winner2ndPrize, setWinner2ndPrize, 'bg-slate-50 border-slate-200'],
+                      ['3rd Place (2nd Runner Up)', winner3rdPrize, setWinner3rdPrize, 'bg-orange-50/50 border-orange-200']
+                    ].map(([label, prize, setPrize, box], i) => {
+                      const row = podium[i];
+                      return (
+                        <div key={label} className={`p-4 rounded-xl border ${box} grid grid-cols-1 md:grid-cols-[1fr_280px] gap-3 items-center`}>
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                              <Trophy className="w-3.5 h-3.5" /> {label}
+                            </p>
+                            {row ? (
+                              <>
+                                <p className="text-sm font-extrabold text-slate-900 mt-1">
+                                  Team {row.team.teamName} <span className="text-slate-500 font-mono text-xs">({row.team.id})</span>
+                                  <span className="ml-2 text-blue-700">{row.total} / {MAX_SCORE}</span>
+                                </p>
+                                <p className="text-xs text-slate-600 mt-0.5 flex flex-wrap items-center gap-2">
+                                  <span>{row.team.problemStatementId} · {row.team.problemStatementTitle}</span>
+                                  <DifficultyBadge difficulty={row.difficulty} />
+                                </p>
+                                {row.tieNote && <p className="text-[11px] font-semibold text-amber-800 mt-1">{row.tieNote}</p>}
+                              </>
+                            ) : (
+                              <p className="text-xs text-slate-500 mt-1">No team for this place (fewer than {i + 1} scored).</p>
+                            )}
+                          </div>
+                          <label className="block">
+                            <span className="block text-[11px] font-medium text-slate-600 mb-1">Prize</span>
+                            <input
+                              type="text"
+                              value={prize}
+                              onChange={(e) => setPrize(e.target.value)}
+                              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                            />
+                          </label>
+                        </div>
+                      );
+                    })}
+                    {unscoredSubmissions > 0 && (
+                      <p className="text-xs font-semibold text-amber-800">
+                        {unscoredSubmissions} submission{unscoredSubmissions > 1 ? 's are' : ' is'} not scored yet. Score them before publishing so every team is considered.
+                      </p>
+                    )}
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">Select Squad</label>
-                      <select
-                        value={winner2ndTeamId}
-                        onChange={(e) => setWinner2ndTeamId(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 focus:outline-none"
-                      >
-                        <option value="">-- Choose 2nd Place Team --</option>
-                        {currentTeams.map(t => (
-                          <option key={t.id} value={t.id}>
-                            {t.teamName} ({t.id}) - Statement: {t.problemStatementId}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">Prize &amp; Offer</label>
-                      <input
-                        type="text"
-                        value={winner2ndPrize}
-                        onChange={(e) => setWinner2ndPrize(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3rd Place Selector */}
-                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-bold text-amber-800">
-                    <Trophy className="w-4 h-4 text-amber-700" />
-                    <span>3rd Place Winner (2nd Runner Up)</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">Select Squad</label>
-                      <select
-                        value={winner3rdTeamId}
-                        onChange={(e) => setWinner3rdTeamId(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-900 focus:outline-none"
-                      >
-                        <option value="">-- Choose 3rd Place Team --</option>
-                        {currentTeams.map(t => (
-                          <option key={t.id} value={t.id}>
-                            {t.teamName} ({t.id}) - Statement: {t.problemStatementId}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 mb-1">Prize &amp; Offer</label>
-                      <input
-                        type="text"
-                        value={winner3rdPrize}
-                        onChange={(e) => setWinner3rdPrize(e.target.value)}
-                        className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
-                      />
-                    </div>
-                  </div>
-                </div>
+                )}
 
                 <div className="pt-2 flex justify-end">
                   <button
                     type="submit"
-                    className="px-6 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-md shadow-amber-600/30 flex items-center gap-2 cursor-pointer transition-all"
+                    disabled={podium.length === 0}
+                    className="px-6 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs shadow-md shadow-amber-600/30 flex items-center gap-2 cursor-pointer transition-all"
                   >
                     <Trophy className="w-4 h-4" />
-                    <span>Publish Winners &amp; Mark Hackathon as Completed</span>
+                    <span>{currentHackathon.winners ? 'Update Winners' : 'Publish Winners & Mark Hackathon as Completed'}</span>
                   </button>
                 </div>
               </form>
